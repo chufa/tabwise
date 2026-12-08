@@ -52,6 +52,11 @@ export function isIdleLongEnough(activity, tabId, thresholdMs, now = Date.now())
   return Boolean(lastActive && now - lastActive >= thresholdMs);
 }
 
+export function isTabIdleLongEnough(activity, tab, thresholdMs, now = Date.now()) {
+  const lastActive = Number(activity?.[tab?.id] || tab?.lastAccessed || 0);
+  return Boolean(lastActive && now - lastActive >= thresholdMs);
+}
+
 export function sitePolicyForUrl(url, settings = {}) {
   const domain = domainForUrl(url);
   if (matchesDomain(domain, settings.blockedDomains || [])) return "never";
@@ -114,6 +119,28 @@ export function directSuspensionBlockReason(tab, extensionOrigin, allowActive = 
   if (!isSuspendableUrl(tab.url)) return "Not a web page";
   if (isSuspendedUrl(tab.url, extensionOrigin)) return "Already suspended";
   return "";
+}
+
+const SUSPENSION_REASON_TEXT = Object.freeze({
+  "Tab is unavailable": "页面不可用",
+  "Active tab": "页面正在使用",
+  "Pinned tab": "页面已固定",
+  "Playing audio": "页面仍在播放音频",
+  "Still loading": "页面仍在加载",
+  "Already discarded by browser": "浏览器已卸载该页面",
+  "Not a web page": "不是普通网页",
+  "Already suspended": "页面已经休眠",
+  "Never suspend domain": "该站点禁止休眠",
+  "Site policy: manual": "该站点仅允许手动休眠",
+  "Untrusted domain": "该站点不在可信列表",
+  "Protection status unknown": "尚未完成网页保护检查",
+  "Unsaved edits": "检测到未保存内容",
+  "Upload in progress": "文件上传进行中",
+  "Media activity": "页面有媒体活动"
+});
+
+export function suspensionReasonText(reason) {
+  return SUSPENSION_REASON_TEXT[reason] || reason || "";
 }
 
 export function planLocalOrganization(tabs) {

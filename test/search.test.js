@@ -191,3 +191,17 @@ test("explains a safe suspension candidate without overriding protection", () =>
   assert.equal(protectedCandidate.eligible, false);
   assert.match(protectedCandidate.explanation, /未保存/);
 });
+
+test("falls back to browser last-accessed time when local activity is missing", () => {
+  const candidate = buildSuspendCandidate({
+    id: 9,
+    title: "Background reference",
+    url: "https://example.com/reference",
+    status: "live",
+    lastActivity: 0,
+    observedAt: 0,
+    lastAccessed: 1_000
+  }, 180_000, 1);
+  assert.equal(candidate.eligible, true);
+  assert.match(candidate.explanation, /已闲置/);
+});

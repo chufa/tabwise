@@ -1,4 +1,5 @@
 import { escapeHtml } from "./html.js";
+import { suspensionReasonText } from "./policy.js";
 
 export function pageAction(tab) {
   if (!tab) return { disabled: true, label: "休眠", reason: "页面不可用" };
@@ -50,7 +51,7 @@ export function createPageActions({ getDashboard, refresh, feedback }) {
       if (!tab || tab.url !== button.dataset.pageUrl) throw new Error("页面已变化，请刷新后重新选择");
       const result = await perform({ ...tab }, button.dataset.pageAction);
       if (result.cancelled) return;
-      feedback(result.ok ? "页面操作已完成" : result.reason || "页面操作未完成", !result.ok);
+      feedback(result.ok ? "页面操作已完成" : suspensionReasonText(result.reason) || "页面操作未完成", !result.ok);
       await refresh();
     } catch (error) { feedback(error.message || "页面已切换，请查看休眠页确认结果", true); }
     finally { button.disabled = false; }

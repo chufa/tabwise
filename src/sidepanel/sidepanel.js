@@ -1,4 +1,5 @@
 import { escapeHtml, highlightMatch } from "../shared/html.js";
+import { suspensionReasonText } from "../shared/policy.js";
 import { createRestoreUI, createWorkspaceUI } from "../shared/workspace-ui.js";
 import { createRefresh, connectLiveUI, updateHTML } from "../shared/live-ui.js";
 import { createSessionUI } from "../shared/session-ui.js";
@@ -308,7 +309,9 @@ async function refreshDashboard() {
     ? `${dashboard.candidates.length} 个候选中，有 ${dashboard.summary.reclaimableMeasuredTabs} 个已采样；预计可释放 ${formatMemory(dashboard.summary.reclaimableJSHeap)} JS 堆。`
     : "仅显示已经通过当前保护策略和闲置阈值检查的页面。";
   $("#candidates").className = dashboard.candidates.length ? "results" : "results empty-state";
-  updateHTML($("#candidates"), dashboard.candidates.map(candidateRow).join("") || "目前没有可自动休眠的页面。");
+  const frozenUnknown = dashboard.tabs.filter((tab) => tab.frozen && !tab.suspended && tab.reason === "Protection status unknown").length;
+  updateHTML($("#candidates"), dashboard.candidates.map(candidateRow).join("")
+    || (frozenUnknown ? `目前没有可自动休眠的页面。${frozenUnknown} 个页面已被 Edge 冻结，TabWise 无法在冻结状态下检查未保存内容；激活一次完成保护检查后即可自动接管。` : "目前没有可自动休眠的页面。"));
   const labels = { ready: "可撤销", pending: "操作未完成", undoing: "撤销未完成", undone: "已撤销", partial: "部分已撤销", conflict: "状态冲突" };
   $("#operations").className = operations.length ? "timeline" : "timeline empty-state";
   updateHTML($("#operations"), operations.map((entry) => `<article class="operation-item">
@@ -513,7 +516,7 @@ document.body.addEventListener("click", async (event) => {
       return;
     }
     if (button.dataset.action === "retry-review") result = await chrome.runtime.sendMessage({ type: "retryResourceReview", reviewId: button.dataset.id });
-    setFeedback(feedbackMessage || (result?.ok ? "操作已完成" : result?.reason || "操作未完成"), !result?.ok);
+    setFeedback(feedbackMessage || (result?.ok ? "操作已完成" : suspensionReasonText(result?.reason) || "操作未完成"), !result?.ok);
     await loadDashboard();
   } catch (error) {
     setFeedback(error.message || "操作未完成", true);
@@ -542,7 +545,7 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && selectedResultIndex >= 0 && searchResults[selectedResultIndex]) {
       event.preventDefault();
       chrome.runtime.sendMessage({ type: "openSearchResult", result: { ...searchResults[selectedResultIndex], background: event.metaKey || event.ctrlKey } })
-        .then((result) => setFeedback(result?.ok ? (event.metaKey || event.ctrlKey ? "已在后台打开。" : "操作已完成") : result?.reason || "操作未完成", !result?.ok))
+        .then((result) => setFeedback(result?.ok ? (event.metaKey || event.ctrlKey ? "已在后台打开。" : "操作已完成") : suspensionReasonText(result?.reason) || "操作未完成", !result?.ok))
         .catch((error) => setFeedback(error.message, true));
     }
   }

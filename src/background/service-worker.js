@@ -1,5 +1,5 @@
 import { ALARM_NAME, ALARM_PERIOD_MINUTES, CHECKPOINT_ALARM_NAME, CHECKPOINT_PERIOD_MINUTES, RESOURCE_REVIEW_ALARM_NAME, SUSPENDED_PAGE, SUSPENSION_MODES, SUSPENSION_STATES, SUSPENSION_STRATEGIES } from "../shared/constants.js";
-import { directSuspensionBlockReason, domainForUrl, isExpectedSuspensionUrl, isIdleLongEnough, isSuspendableUrl, isSuspendedUrl, normalizeDomain, planLocalOrganization, sitePolicyForUrl, smartSuspensionBlockReason, suspensionBlockReason } from "../shared/policy.js";
+import { directSuspensionBlockReason, domainForUrl, isExpectedSuspensionUrl, isSuspendableUrl, isSuspendedUrl, isTabIdleLongEnough, normalizeDomain, planLocalOrganization, sitePolicyForUrl, smartSuspensionBlockReason, suspensionBlockReason } from "../shared/policy.js";
 import { addRecentSuspension, addRecoveryCheckpoint, addWorkspace, applySyncMetadata, clearDiagnostics, clearLocalHistory, getActivity, getDiagnostics, getObservedAt, getRecentSuspensions, getRecord, getRecords, getRecoveryCheckpoints, getResourceReviews, getResourceSnapshots, getSettings, getSyncHistory, getWorkspaces, migrateStorage, previewSyncMetadata, putRecord, removeActivity, removePrimaryRecord, removeRecentSuspension, removeRecord, removeRecordsForTab, removeResourceSnapshot, reportDiagnostic, restoreSyncHistory, saveResourceSnapshots, saveSettings, syncMetadata, touchTab } from "../shared/storage.js";
 import { buildSuspendCandidate, createPageIndex, searchPageMemory } from "../shared/search.js";
 import { createBrowserHistory } from "./browser-history.js";
@@ -86,6 +86,7 @@ const displayKeys = [...indexKeys, "resourceSnapshots", "resourceReviews", "oper
 });
 const tabQueues = new Map();
 const PAGE_PROTECTION_KEY = "pageProtectionStates";
+const PAGE_PROTECTION_PERSISTED_KEY = "pageProtectionStatesPersisted";
 const PAGE_PROTECTION_SCRIPT_ID = "tabwise-page-protection";
 const SMART_ORIGINS = ["http://*/*", "https://*/*"];
 const AI_SNAPSHOTS_KEY = "aiAnalysisSnapshots";
@@ -140,7 +141,9 @@ async function batchBlock(tab, settings, expected) {
   return (expected.group
     ? directSuspensionBlockReason(tab, extensionOrigin) || (tab.pinned || tab.audible ? "页面受保护。" : "") || (tab.index !== expected.index || tab.groupId !== expected.groupId ? "页面布局已变化。" : "")
     : settings.suspensionMode === SUSPENSION_MODES.SMART ? smartSuspensionBlockReason(tab, settings, extensionOrigin, protection[tab.id]) : suspensionBlockReason(tab, settings, extensionOrigin))
-    || (activity[tab.id] !== expected.lastActivity ? "页面最近已活动。" : "");
+    || (activity[tab.id] !== expected.lastActivity
+      && (tab.lastAccessed === undefined || expected.lastAccessed === undefined || tab.lastAccessed !== expected.lastAccessed)
+      ? "页面最近已活动。" : "");
 }
 async function executeBatchItem(item, task, remember) {
   if (task.kind !== "group") {
@@ -171,7 +174,7 @@ async function groupItems(message) {
   const windows = new Map();
   for (const tab of tabs.filter(Boolean)) {
     if (!windows.has(tab.windowId)) windows.set(tab.windowId, []);
-    windows.get(tab.windowId).push({ tabId: tab.id, url: tab.url, group: true, groupId: tab.groupId, index: tab.index, revision: resources.revision(tab.id), lastActivity: activity[tab.id] });
+    windows.get(tab.windowId).push({ tabId: tab.id, url: tab.url, group: true, groupId: tab.groupId, index: tab.index, revision: resources.revision(tab.id), lastActivity: activity[tab.id], lastAccessed: tab.lastAccessed });
   }
   const title = String(message.title || "Related tabs").slice(0, 80);
   return [...windows].filter(([, pages]) => pages.length >= 2).map(([windowId, pages]) => ({
@@ -192,7 +195,7 @@ async function prepareBatch(message, sender) {
     const [tabs, settings, activity] = await Promise.all([chrome.tabs.query(sender.tab?.windowId ? { windowId: sender.tab.windowId } : { currentWindow: true }), getSettings(), getActivity()]);
     pages = [];
     for (const tab of tabs) {
-      const page = { tabId: tab.id, title: tab.title, url: tab.url, windowId: tab.windowId, revision: resources.revision(tab.id), lastActivity: activity[tab.id] };
+      const page = { tabId: tab.id, title: tab.title, url: tab.url, windowId: tab.windowId, revision: resources.revision(tab.id), lastActivity: activity[tab.id], lastAccessed: tab.lastAccessed };
       if (!await batchBlock(tab, settings, page)) pages.push(page);
     }
   }
@@ -471,10 +474,23 @@ async function getProtectionStates() {
 }
 
 async function setProtectionState(tabId, state) {
+  const entry = { ...state, updatedAt: Date.now() };
+  let changed = false;
   await queueStorage("session", async () => {
     const states = await getProtectionStates();
-    states[tabId] = { ...state, updatedAt: Date.now() };
+    const previous = states[tabId];
+    states[tabId] = entry;
     await chrome.storage.session.set({ [PAGE_PROTECTION_KEY]: states });
+    changed = !previous || ["ready", "dirty", "upload", "media", "url"].some((key) => previous[key] !== entry[key]);
+  });
+  // Mirror meaningful changes to local storage so an extension reload or
+  // update does not lose the last verified state for browser-frozen tabs,
+  // which can no longer run the protection probe. Keep this out of the
+  // session queue so activity bookkeeping is not delayed.
+  if (changed) await queueStorage("local", async () => {
+    const { [PAGE_PROTECTION_PERSISTED_KEY]: persisted = {} } = await chrome.storage.local.get(PAGE_PROTECTION_PERSISTED_KEY);
+    persisted[tabId] = entry;
+    await chrome.storage.local.set({ [PAGE_PROTECTION_PERSISTED_KEY]: persisted });
   });
 }
 
@@ -484,6 +500,45 @@ async function removeProtectionState(tabId) {
     delete states[tabId];
     await chrome.storage.session.set({ [PAGE_PROTECTION_KEY]: states });
   });
+  await queueStorage("local", async () => {
+    const { [PAGE_PROTECTION_PERSISTED_KEY]: persisted = {} } = await chrome.storage.local.get(PAGE_PROTECTION_PERSISTED_KEY);
+    if (tabId in persisted) {
+      delete persisted[tabId];
+      await chrome.storage.local.set({ [PAGE_PROTECTION_PERSISTED_KEY]: persisted });
+    }
+  });
+}
+
+let protectionStatesReset = false;
+let protectionRestored = false;
+async function restoreProtectionStates() {
+  if (protectionRestored) return;
+  protectionRestored = true;
+  const { [PAGE_PROTECTION_KEY]: current = {} } = await chrome.storage.session.get(PAGE_PROTECTION_KEY);
+  if (Object.keys(current).length) return;
+  const { [PAGE_PROTECTION_PERSISTED_KEY]: persisted = {} } = await chrome.storage.local.get(PAGE_PROTECTION_PERSISTED_KEY);
+  if (Object.keys(persisted).length) {
+    const tabs = await chrome.tabs.query({});
+    const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+    const restored = {};
+    for (const [id, state] of Object.entries(persisted)) {
+      const tab = byId.get(Number(id));
+      if (tab && state?.ready === true && state.url === tab.url && !tab.discarded) restored[id] = state;
+    }
+    if (!protectionStatesReset && Object.keys(restored).length) {
+      await chrome.storage.session.set({ [PAGE_PROTECTION_KEY]: restored });
+    }
+  }
+  // A manual extension reload fires no lifecycle event. Probe tabs that still
+  // have no verified state once the browser-startup reset had a chance to run.
+  setTimeout(() => {
+    if (protectionStatesReset) return;
+    (async () => {
+      if ((await getSettings()).suspensionMode !== SUSPENSION_MODES.SMART) return;
+      await registerProtectionScript();
+      await initializeExistingProtection();
+    })().catch(reportWorkerError);
+  }, 2000);
 }
 
 async function registerProtectionScript() {
@@ -512,6 +567,7 @@ async function setSuspensionMode(mode) {
   } else {
     await chrome.scripting.unregisterContentScripts({ ids: [PAGE_PROTECTION_SCRIPT_ID] }).catch(() => {});
     await chrome.storage.session.remove(PAGE_PROTECTION_KEY);
+    await chrome.storage.local.remove(PAGE_PROTECTION_PERSISTED_KEY);
   }
   await changeSettings((settings) => ({ ...settings, suspensionMode: mode }));
   if (mode === SUSPENSION_MODES.SMART) initializeExistingProtection().catch(reportWorkerError);
@@ -579,7 +635,7 @@ async function budgetBlock(tab, settings, expected) {
   const [protection, activity] = await Promise.all([getProtectionStates(), getActivity()]);
   return (settings.suspensionMode === SUSPENSION_MODES.SMART ? "" : suspensionBlockReason(tab, settings, extensionOrigin))
     || smartSuspensionBlockReason(tab, settings, extensionOrigin, protection[tab.id])
-    || (activity[tab.id] !== expected.lastActivity || !isIdleLongEnough(activity, tab.id, idleMinutesForUrl(tab.url, settings) * 60_000) ? "页面最近已活动。" : "");
+    || (activity[tab.id] !== expected.lastActivity || !isTabIdleLongEnough(activity, tab, idleMinutesForUrl(tab.url, settings) * 60_000) ? "页面最近已活动。" : "");
 }
 async function temporaryBlock(tab) {
   const { temporaryTabProtection = {} } = await chrome.storage.session.get("temporaryTabProtection");
@@ -619,7 +675,7 @@ async function suspendTab(tabId, reason = "manual", allowProtected = false, expe
           ? smartSuspensionBlockReason(tab, settings, extensionOrigin, (await getProtectionStates())[tab.id])
           : suspensionBlockReason(tab, settings, extensionOrigin);
       if (blockReason) return { ok: false, reason: blockReason };
-      if (reason === "idle" && !isIdleLongEnough(await getActivity(), tab.id, idleMinutesForUrl(tab.url, settings) * 60_000)) return { ok: false, reason: "页面尚未达到站点闲置阈值。" };
+      if (reason === "idle" && !isTabIdleLongEnough(await getActivity(), tab, idleMinutesForUrl(tab.url, settings) * 60_000)) return { ok: false, reason: "页面尚未达到站点闲置阈值。" };
 
       recordId = crypto.randomUUID();
       const record = {
@@ -645,7 +701,7 @@ async function suspendTab(tabId, reason = "manual", allowProtected = false, expe
             ? smartSuspensionBlockReason(freshTab, freshSettings, extensionOrigin, (await getProtectionStates())[tabId])
             : suspensionBlockReason(freshTab, freshSettings, extensionOrigin));
       const idleChanged = reason === "idle" && (!freshSettings.autoSuspend || freshSettings.pauseUntil > Date.now()
-        || !isIdleLongEnough(await getActivity(), tabId, idleMinutesForUrl(freshTab.url, freshSettings) * 60_000));
+        || !isTabIdleLongEnough(await getActivity(), freshTab, idleMinutesForUrl(freshTab.url, freshSettings) * 60_000));
       if (freshTab.url !== tab.url || freshTab.active && !manual.allowActive || freshBlock || idleChanged
         || manual.expectedDocumentVersion !== undefined && manual.expectedDocumentVersion !== resources.documentVersion(tabId)) {
         throw new Error("Tab changed before suspension");
@@ -732,7 +788,7 @@ async function processIdleTabs() {
       ? smartSuspensionBlockReason(tab, settings, extensionOrigin, protectionStates[tab.id])
       : suspensionBlockReason(tab, settings, extensionOrigin);
     if (!tab.id || blockReason) continue;
-    if (isIdleLongEnough(activity, tab.id, idleMinutesForUrl(tab.url, settings) * 60_000)) await suspendTab(tab.id, "idle");
+    if (isTabIdleLongEnough(activity, tab, idleMinutesForUrl(tab.url, settings) * 60_000)) await suspendTab(tab.id, "idle");
   }
 }
 
@@ -847,7 +903,7 @@ async function getDashboard({ includeBrowserStats = false, refreshBrowserStats =
       windowId: tab.windowId,
       memory: resourceSnapshots[tab.id] || null,
       budgetEligible: !tab.incognito && !blockReason && !smartSuspensionBlockReason(tab, settings, extensionOrigin, protectionStates[tab.id])
-        && isIdleLongEnough(activity, tab.id, idleMinutesForUrl(tab.url, settings) * 60_000)
+        && isTabIdleLongEnough(activity, tab, idleMinutesForUrl(tab.url, settings) * 60_000)
     };
   });
   const liveTabs = tabs.filter((tab) => !isSuspendedUrl(tab.url, extensionOrigin));
@@ -1291,6 +1347,11 @@ chrome.runtime.onInstalled.addListener(async () => {
   }
 });
 chrome.runtime.onStartup.addListener(async () => {
+  // Tab ids can be reused across browser sessions; never restore states from
+  // the previous session, and let the probe below rebuild them.
+  protectionStatesReset = true;
+  await chrome.storage.local.remove(PAGE_PROTECTION_PERSISTED_KEY);
+  await chrome.storage.session.remove(PAGE_PROTECTION_KEY);
   await migrateStorage();
   await ensureAlarm();
   await ensureCheckpointAlarm();
@@ -1682,3 +1743,5 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 chrome.permissions.onRemoved?.addListener((request) => {
   if (request.permissions?.includes("nativeMessaging")) nativeResources.revoked().catch(reportWorkerError);
 });
+
+restoreProtectionStates().catch(reportWorkerError);

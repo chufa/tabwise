@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { escapeHtml } from "../src/shared/html.js";
 import { DEFAULT_SETTINGS } from "../src/shared/constants.js";
-import { directSuspensionBlockReason, domainForUrl, isExpectedSuspensionUrl, isIdleLongEnough, isSuspendableUrl, isSuspendedUrl, matchesDomain, planLocalOrganization, smartSuspensionBlockReason, suspensionBlockReason } from "../src/shared/policy.js";
+import { directSuspensionBlockReason, domainForUrl, isExpectedSuspensionUrl, isIdleLongEnough, isSuspendableUrl, isSuspendedUrl, isTabIdleLongEnough, matchesDomain, planLocalOrganization, smartSuspensionBlockReason, suspensionBlockReason, suspensionReasonText } from "../src/shared/policy.js";
 
 const settings = { trustedDomains: ["example.com"], blockedDomains: ["mail.example.com"] };
 const origin = "chrome-extension://extension-id";
@@ -64,7 +64,21 @@ test("uses one activity snapshot to decide whether a tab is idle long enough", (
   assert.equal(isIdleLongEnough(activity, 3, 1_000, 2_000), false);
 });
 
+test("falls back to the browser last-accessed time when local activity was cleared", () => {
+  const tab = { id: 4, lastAccessed: 1_000 };
+  assert.equal(isTabIdleLongEnough({}, tab, 1_000, 2_000), true);
+  assert.equal(isTabIdleLongEnough({ 4: 1_900 }, tab, 1_000, 2_000), false);
+  assert.equal(isTabIdleLongEnough({}, { id: 5 }, 1_000, 2_000), false);
+});
+
 test("escapes tab metadata before inserting popup HTML", () => {
   assert.equal(escapeHtml("研发 <tab> & \"notes\""), "研发 &lt;tab&gt; &amp; &quot;notes&quot;");
   assert.equal(escapeHtml("<img src=x onerror=alert(1)>"), "&lt;img src=x onerror=alert(1)&gt;");
+});
+
+test("localizes known suspension reasons for display", () => {
+  assert.equal(suspensionReasonText("Already discarded by browser"), "浏览器已卸载该页面");
+  assert.equal(suspensionReasonText("Protection status unknown"), "尚未完成网页保护检查");
+  assert.equal(suspensionReasonText("自定义原因"), "自定义原因");
+  assert.equal(suspensionReasonText(undefined), "");
 });

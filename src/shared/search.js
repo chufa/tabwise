@@ -1,4 +1,5 @@
 import { pinyin } from "../vendor/pinyin-pro.mjs";
+import { suspensionReasonText } from "./policy.js";
 const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("zh", { granularity: "word" }) : null;
 
 export function normalize(value) {
@@ -196,16 +197,11 @@ export function searchPageMemory(pages, query, limit = 30, options = {}) {
 }
 
 export function buildSuspendCandidate(tab, now = Date.now(), idleMinutes = 30) {
-  const idleSince = Number(tab.lastActivity || tab.observedAt || now);
+  const idleSince = Number(tab.lastActivity || tab.observedAt || tab.lastAccessed || now);
   const idleMinutesElapsed = Math.max(0, Math.floor((now - idleSince) / 60_000));
   const requiredMinutes = Math.max(1, Number(idleMinutes) || 30);
   if (tab.status === "protected") {
-    const reason = {
-      "Unsaved edits": "检测到未保存内容",
-      "Playing audio": "页面仍在播放音频",
-      "Pinned tab": "页面已固定",
-      "Active tab": "页面正在使用"
-    }[tab.reason] || tab.reason || "页面受到保护";
+    const reason = suspensionReasonText(tab.reason) || "页面受到保护";
     return { tabId: tab.id, eligible: false, score: 0, explanation: `${reason}，不会自动休眠。` };
   }
   if (tab.suspended) return { tabId: tab.id, eligible: false, score: 0, explanation: "页面已经休眠。" };

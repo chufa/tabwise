@@ -1,4 +1,5 @@
 import { escapeHtml } from "../shared/html.js";
+import { suspensionReasonText } from "../shared/policy.js";
 import { sortTabs } from "../shared/search.js";
 import { createRestoreUI, createWorkspaceUI } from "../shared/workspace-ui.js";
 import { createRefresh, connectLiveUI, updateHTML } from "../shared/live-ui.js";
@@ -81,7 +82,7 @@ function protectionReason(reason) {
     "Untrusted domain": "未信任的网站",
     "Protection status unknown": "页面保护状态未就绪"
   };
-  return labels[reason] || reason;
+  return labels[reason] || suspensionReasonText(reason);
 }
 
 function actionMessage(reason) {
@@ -92,7 +93,7 @@ function actionMessage(reason) {
     "Tab changed before suspension": "标签状态已变化，请刷新后重试",
     "浏览器拒绝卸载该标签页": "浏览器拒绝卸载此页面"
   };
-  return labels[reason] || reason || "操作未完成";
+  return labels[reason] || suspensionReasonText(reason) || "操作未完成";
 }
 
 function row({ title, subtitle, action = "", pageAction = "", secondaryAction = "", tertiaryAction = "", additionalAction = "", id = "", badge = "", tabIds = [] }) {
