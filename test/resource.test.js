@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHeapDiagnostics, buildRendererDiagnostics, summarizeHeapSnapshots } from "../src/shared/resource.js";
+import { buildHeapDiagnostics, buildRendererDiagnostics, buildCachedPageDiagnostics, summarizeHeapSnapshots } from "../src/shared/resource.js";
 
 test("groups tabs that share a renderer without double counting memory", () => {
   const diagnostics = buildRendererDiagnostics(
@@ -64,4 +64,24 @@ test("summarizes measured JS heap without including stale or invalid snapshots",
     jsHeapMeasuredTabs: 2,
     jsHeapUpdatedAt: 500
   });
+});
+
+test("cached page resources keep missing measurements unknown and explain frozen or suspended pages", () => {
+  const rows = buildCachedPageDiagnostics([
+    { id: 1, title: "Measured", url: "https://cache.test/1", memory: { usedJSHeapSize: 8000, totalJSHeapSize: 16000, updatedAt: 10 } },
+    { id: 2, url: "https://cache.test/2", frozen: true },
+    { id: 3, url: "https://cache.test/3", suspended: true },
+    { id: 4, url: "https://cache.test/4" },
+    { id: 5, url: "edge://settings" },
+    { id: 6, url: "https://cache.test/private", incognito: true, memory: { usedJSHeapSize: 9000 } }
+  ]);
+  assert.equal(rows.length, 5);
+  assert.equal(rows[0].jsMemoryUsed, 8000);
+  assert.equal(rows[1].jsMemoryUsed, null);
+  assert.match(rows[1].measurementNote, /冻结/);
+  assert.match(rows[2].measurementNote, /休眠/);
+  assert.match(rows[3].measurementNote, /未采样/);
+  assert.equal(rows[4].jsMemoryUsed, null);
+  assert.match(rows[4].measurementNote, /隐私窗口/);
+  assert.ok(rows.every((row) => row.privateMemory === null && row.cpu === undefined));
 });

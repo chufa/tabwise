@@ -9,6 +9,8 @@ import { createBatchUI } from "../shared/batch-ui.js";
 import { createPalette } from "../shared/palette.js";
 import { createNavigation, revealElement } from "../shared/navigation.js";
 import { createFeedback } from "../shared/feedback.js";
+import { createPageActions, pageActionButton } from "../shared/page-actions.js";
+import { createNativeResourceUI } from "../shared/native-resource-ui.js";
 
 const $ = (selector) => document.querySelector(selector);
 const feedbackUI = createFeedback($("#action-feedback"));
@@ -17,6 +19,8 @@ const state = { data: null, filter: "all", sort: "recent", search: "", workspace
 let tabPage = 0;
 let tabAnchor;
 const render = createRefresh(refreshDashboard);
+createPageActions({ getDashboard: () => state.data, refresh: render, feedback: setFeedback });
+const nativeUI = createNativeResourceUI($("#browser-resources"), render, setFeedback);
 const restoreUI = createRestoreUI($("#restore-preview"), setFeedback, render);
 const workspaceUI = createWorkspaceUI($("#workspaces"), restoreUI, setFeedback, render);
 const sessionUI = createSessionUI($("#session-tools"), restoreUI, setFeedback, render);
@@ -48,8 +52,11 @@ function formatMemory(bytes) {
   return Number.isFinite(bytes) && bytes > 0 ? `${Math.round(bytes / 1024 / 1024)} MB` : "";
 }
 
-function memoryLabel(memory) {
-  if (!memory) return "";
+function memoryLabel(tab) {
+  const memory = tab.memory;
+  if (!memory || !Number.isFinite(memory.usedJSHeapSize) || memory.usedJSHeapSize <= 0) {
+    return /^https?:/.test(tab.url) ? tab.frozen ? "浏览器已冻结 · JS 堆未采样" : "JS 堆未采样" : "";
+  }
   const value = formatMemory(memory.usedJSHeapSize);
   if (!value) return "";
   const minutes = Math.max(0, Math.floor((Date.now() - memory.updatedAt) / 60_000));
@@ -88,7 +95,7 @@ function actionMessage(reason) {
   return labels[reason] || reason || "操作未完成";
 }
 
-function row({ title, subtitle, action = "", secondaryAction = "", tertiaryAction = "", additionalAction = "", id = "", badge = "", tabIds = [] }) {
+function row({ title, subtitle, action = "", pageAction = "", secondaryAction = "", tertiaryAction = "", additionalAction = "", id = "", badge = "", tabIds = [] }) {
   const tabData = tabIds.length ? ` data-tab-ids="${escapeHtml(JSON.stringify(tabIds))}"` : "";
   const actionId = action?.id || id;
   const secondaryActionId = secondaryAction?.id || id;
@@ -96,7 +103,7 @@ function row({ title, subtitle, action = "", secondaryAction = "", tertiaryActio
   return `<div class="row" data-key="${escapeHtml(`${action?.type || ""}:${id}`)}">
     <div class="row-main"><strong title="${escapeHtml(title)}">${escapeHtml(title)}</strong><span title="${escapeHtml(subtitle)}">${escapeHtml(subtitle)}</span></div>
     ${badge ? `<span class="status-badge ${badge === "休眠中" ? "resting" : ""}">${escapeHtml(badge)}</span>` : ""}
-    ${action || secondaryAction || tertiaryAction || additionalAction ? `<div class="row-actions">${additionalAction ? `<button class="action-button" data-action="${additionalAction.type}" data-id="${escapeHtml(id)}" type="button">${escapeHtml(additionalAction.label)}</button>` : ""}${tertiaryAction ? `<button class="action-button" data-action="${tertiaryAction.type}" data-id="${escapeHtml(tertiaryActionId)}" type="button">${escapeHtml(tertiaryAction.label)}</button>` : ""}${secondaryAction ? `<button class="action-button" data-action="${secondaryAction.type}" data-id="${escapeHtml(secondaryActionId)}" type="button">${escapeHtml(secondaryAction.label)}</button>` : ""}${action ? `<button class="action-button" data-action="${action.type}" data-id="${escapeHtml(actionId)}"${tabData} type="button">${escapeHtml(action.label)}</button>` : ""}</div>` : ""}
+    ${action || pageAction || secondaryAction || tertiaryAction || additionalAction ? `<div class="row-actions">${pageAction}${additionalAction ? `<button class="action-button" data-action="${additionalAction.type}" data-id="${escapeHtml(id)}" type="button">${escapeHtml(additionalAction.label)}</button>` : ""}${tertiaryAction ? `<button class="action-button" data-action="${tertiaryAction.type}" data-id="${escapeHtml(tertiaryActionId)}" type="button">${escapeHtml(tertiaryAction.label)}</button>` : ""}${secondaryAction ? `<button class="action-button" data-action="${secondaryAction.type}" data-id="${escapeHtml(secondaryActionId)}" type="button">${escapeHtml(secondaryAction.label)}</button>` : ""}${action ? `<button class="action-button" data-action="${action.type}" data-id="${escapeHtml(actionId)}"${tabData} type="button">${escapeHtml(action.label)}</button>` : ""}</div>` : ""}
   </div>`;
 }
 
@@ -171,17 +178,13 @@ function renderTabs() {
   updateHTML($("#tabs"), visible.map((tab) => {
     const isProtected = !tab.suspended && tab.status === "protected";
     const canTrust = isProtected && /^https?:/.test(tab.url) && tab.reason === "Untrusted domain";
-    const canDirectSuspend = isProtected && !tab.temporarilyProtected && /^https?:/.test(tab.url) && !["Active tab", "Still loading", "Already discarded by browser"].includes(tab.reason);
-    const action = tab.suspended
-      ? { type: "restore", label: "恢复" }
-      : tab.status === "live" ? { type: "suspend", label: "休眠" }
-        : canDirectSuspend ? { type: "direct-suspend", label: "直接休眠" } : null;
+    const action = null;
     const canProtect = !tab.suspended && !tab.incognito && /^https?:/.test(tab.url);
     const secondaryAction = tab.temporarilyProtected ? { type: "unprotect", label: "解除临时保护" }
       : canTrust ? { type: "trust", label: "信任网站" } : canProtect ? { type: "protect-hour", label: "保护 1 小时" } : null;
     const tertiaryAction = canProtect && !tab.temporarilyProtected ? { type: "protect-session", label: "会话保护" } : null;
     const additionalAction = canProtect && canTrust && !tab.temporarilyProtected ? { type: "protect-hour", label: "保护 1 小时" } : null;
-    const memory = memoryLabel(tab.memory);
+    const memory = memoryLabel(tab);
     const subtitle = tab.suspended
       ? `已休眠 ${formatDuration(tab.suspendedAt)} · 已观察 ${formatDuration(tab.observedAt)}`
       : isProtected ? [memory, protectionReason(tab.reason), `已观察 ${formatDuration(tab.observedAt)}`].filter(Boolean).join(" · ")
@@ -191,6 +194,7 @@ function renderTabs() {
       title: tab.title,
       subtitle: rowMessage ? `${subtitle} · ${rowMessage}` : subtitle,
       action,
+      pageAction: pageActionButton(tab),
       secondaryAction,
       tertiaryAction,
       additionalAction,
@@ -239,11 +243,13 @@ function domainForRecord(url) {
 }
 
 async function refreshDashboard() {
-  const [data, recent, checkpoints, workspaces, trash, closed] = await Promise.all([
-    send({ type: "getDashboard" }), send({ type: "getRecentSuspensions" }), send({ type: "getRecoveryCheckpoints" }),
-    send({ type: "getWorkspaces" }), send({ type: "getWorkspaceTrash" }), send({ type: "getClosedPages" })
+  const [data, recent, checkpoints, workspaces, trash, closed, currentWindow] = await Promise.all([
+    send({ type: "getDashboard", browserStats: true }), send({ type: "getRecentSuspensions" }), send({ type: "getRecoveryCheckpoints" }),
+    send({ type: "getWorkspaces" }), send({ type: "getWorkspaceTrash" }), send({ type: "getClosedPages" }), chrome.windows.getCurrent()
   ]);
   state.data = data;
+  nativeUI.render(data.browserResources);
+  updateHTML($("#current-page-control"), pageActionButton(data.tabs.find(tab => tab.active && tab.windowId === currentWindow.id), { label: "休眠当前页" }));
   budgetUI.update(data.budget);
   state.recent = recent;
   state.checkpoints = checkpoints;
@@ -256,15 +262,7 @@ async function refreshDashboard() {
   const snapshotDetail = summary.jsHeapMeasuredTabs
     ? `JS 堆采样：${summary.jsHeapMeasuredTabs} / ${summary.jsHeapEligibleTabs} 个网页`
     : "尚未采集网页 JS 堆数据";
-  const reclaimDetail = summary.reclaimableMeasuredTabs
-    ? `候选预计可释放 ${formatMemory(summary.reclaimableJSHeap)}`
-    : "暂无可估算的回收候选";
-  const suspensionDetail = summary.unloaded
-    ? state.data.settings.suspensionStrategy === "native-discard"
-      ? `已由 Chrome 原生卸载 ${summary.unloaded} 个页面；切回时会自动重新加载。`
-      : `已卸载 ${summary.unloaded} 个页面的渲染内容；点击休眠页或刷新后才会恢复。`
-    : "暂无已卸载页面；休眠不会改写标签页 URL 或浏览历史。";
-  $("#resource-note").textContent = `${snapshotDetail} · ${reclaimDetail} · ${suspensionDetail}`;
+  $("#resource-note").textContent = `${snapshotDetail}。仅统计已采样 JS 堆，非浏览器总内存；冻结或休眠页不会为采样而唤醒。`;
   renderAutomationState(state.data.settings);
   renderSuggestions(organization);
   renderTabs();

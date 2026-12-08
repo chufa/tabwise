@@ -10,6 +10,9 @@ import { createPalette } from "../shared/palette.js";
 import { createContextUI } from "./context-ui.js";
 import { createNavigation, revealElement } from "../shared/navigation.js";
 import { createFeedback } from "../shared/feedback.js";
+import { buildCachedPageDiagnostics } from "../shared/resource.js";
+import { createPageActions, pageActionButton } from "../shared/page-actions.js";
+import { createNativeResourceUI } from "../shared/native-resource-ui.js";
 
 const $ = (selector) => document.querySelector(selector);
 const feedbackUI = createFeedback($("#feedback"));
@@ -39,7 +42,10 @@ let aiPort;
 let aiSelection;
 let aiChosen = [];
 let diagnosticList;
+let diagnosticMode = "heap";
 const loadDashboard = createRefresh(refreshDashboard);
+createPageActions({ getDashboard: () => dashboard, refresh: loadDashboard, feedback: setFeedback });
+const nativeUI = createNativeResourceUI($("#browser-resources"), loadDashboard, setFeedback);
 const restoreUI = createRestoreUI($("#restore-preview"), setFeedback, loadDashboard);
 const workspaceUI = createWorkspaceUI($("#workspace-manager"), restoreUI, setFeedback, loadDashboard);
 const sessionUI = createSessionUI($("#session-tools"), restoreUI, setFeedback, loadDashboard);
@@ -140,6 +146,7 @@ function pageRow(page) {
     <span class="badge">${escapeHtml(state)}</span>
     <div class="result-actions">
       <button class="action-button" data-action="open-result" data-result="${escapeHtml(JSON.stringify(page))}" type="button">${live?.source === "open" ? "切换" : live?.source === "suspended" ? "恢复" : "打开"}</button>
+      ${live ? pageActionButton(dashboard?.tabs.find(tab => tab.id === live.tabId || tab.recordId && tab.recordId === live.recordId)) : ""}
       ${live ? `<button class="quiet-button" data-action="pin-result" data-result="${escapeHtml(JSON.stringify(page))}" type="button">${live.pinned ? "取消固定" : "固定"}</button>` : ""}
       <button class="quiet-button" data-action="add-result-task" data-result="${escapeHtml(JSON.stringify(page))}" type="button">加入任务</button>
     </div>
@@ -212,15 +219,18 @@ function rendererRow(renderer) {
   const isHeap = renderer.kind === "heap";
   const label = isHeap ? "网页 JS 堆（估算）" : `Renderer ${renderer.processId}`;
   const detail = isHeap
-    ? `已分配 ${formatMemory(renderer.jsMemoryAllocated)}`
+    ? renderer.measurementNote
+      ? `${renderer.measurementNote}${renderer.sampledAt ? ` · ${relativeTime(renderer.sampledAt)}` : ""}`
+      : `已分配 ${formatMemory(renderer.jsMemoryAllocated)}`
     : `${renderer.tabCount > 1 ? `${renderer.tabCount} 个网页共享` : "1 个网页"} · JS ${formatMemory(renderer.jsMemoryUsed)}`;
   const value = isHeap ? formatMemory(renderer.jsMemoryUsed) : formatMemory(renderer.privateMemory);
   return `<article class="result">
     <div class="result-copy">
       <strong title="${escapeHtml(pages)}">${escapeHtml(pages)}</strong>
-      <span>${label} · ${detail}</span>
+      <span>${label} · ${escapeHtml(detail)}</span>
     </div>
     <span class="resource-value">${value}</span>
+    ${isHeap ? pageActionButton(dashboard?.tabs.find(tab => tab.id === renderer.tabs[0]?.id)) : ""}
   </article>`;
 }
 
@@ -248,19 +258,21 @@ function renderDiagnostics(result) {
     return;
   }
   container.className = result.renderers.length ? "results" : "results empty-state";
+  diagnosticMode = result.mode || "heap";
   diagnosticList ||= createPagedList(container, { key: (item) => item.listId, selectable: false, render: rendererRow });
-  diagnosticList.setData(result.renderers.map((renderer, index) => ({ ...renderer, listId: renderer.processId ?? index, title: renderer.tabs.map((tab) => tab.title).join(" ") })));
+  diagnosticList.setData(result.renderers.map((renderer, index) => ({ ...renderer, listId: renderer.listId ?? renderer.processId ?? index, title: renderer.tabs.map((tab) => tab.title).join(" ") })));
 }
 
 async function refreshDashboard() {
   const [data, workspaces, trash, recent, checkpoints, reviews, operations, closed, health, contextTaskResult, searchPresetResult] = await Promise.all([
-    chrome.runtime.sendMessage({ type: "getDashboard" }), chrome.runtime.sendMessage({ type: "getWorkspaces" }),
+    chrome.runtime.sendMessage({ type: "getDashboard", browserStats: !document.querySelector("#view-resources").hidden }), chrome.runtime.sendMessage({ type: "getWorkspaces" }),
     chrome.runtime.sendMessage({ type: "getWorkspaceTrash" }), chrome.runtime.sendMessage({ type: "getRecentSuspensions" }),
     chrome.runtime.sendMessage({ type: "getRecoveryCheckpoints" }), chrome.runtime.sendMessage({ type: "getResourceReviews" }),
     chrome.runtime.sendMessage({ type: "getOperations" }), chrome.runtime.sendMessage({ type: "getClosedPages" }), chrome.runtime.sendMessage({ type: "getHealth" }),
     chrome.runtime.sendMessage({ type: "listContextTasks" }), chrome.runtime.sendMessage({ type: "getSearchPresets" })
   ]);
   dashboard = data;
+  nativeUI.render(data.browserResources);
   budgetUI.update(data.budget);
   aiWorkspaces = workspaces;
   workspaceUI.setData(aiWorkspaces, trash, await chrome.runtime.sendMessage({ type: "getWorkspaceBindings" }));
@@ -285,6 +297,7 @@ async function refreshDashboard() {
   $("#overview-eligible").textContent = summary.eligible;
   $("#overview-suspended").textContent = summary.unloaded;
   $("#overview-heap").textContent = formatMemory(summary.jsHeapUsage);
+  if (diagnosticMode !== "renderer") renderDiagnostics({ ok: true, mode: "heap", renderers: buildCachedPageDiagnostics(dashboard.tabs) });
   renderHealth(health);
   renderLifecycle(data.lifecycle);
   $("#sampling-coverage").textContent = `已采样 ${summary.jsHeapMeasuredTabs} / ${summary.jsHeapEligibleTabs} 个网页。每分钟轮转最多 25 页，同时测量不超过 4 页；立即更新可采样全部。JS 堆为估算值。`;
@@ -561,6 +574,7 @@ $("#measure-resources").addEventListener("click", async () => {
     let result = await chrome.runtime.sendMessage({ type: "getResourceDiagnostics" });
     renderDiagnostics(result);
     setFeedback(result.ok ? "已采集一次网页内存快照" : result.reason, !result.ok);
+    if (result.ok) await loadDashboard();
   } catch {
     const result = { ok: false, reason: "当前浏览器无法读取网页内存。" };
     renderDiagnostics(result);
@@ -783,3 +797,5 @@ $("#settings").addEventListener("click", () => chrome.runtime.openOptionsPage())
 
 connectLiveUI(loadDashboard, (error) => setFeedback(error.message || "无法同步页面记忆", true));
 loadDashboard().catch((error) => setFeedback(error.message || "无法读取页面记忆", true));
+
+$("#nav-resources").addEventListener("click", () => loadDashboard().catch(error => setFeedback(error.message, true)));

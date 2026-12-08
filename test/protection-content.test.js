@@ -27,3 +27,46 @@ test("page protection uses callback messaging so invalidated requests cannot rej
   vm.runInNewContext(script, context);
   assert.equal(callbacks, 1);
 });
+
+test("reinjection preserves dirty edits and does not register duplicate page listeners", () => {
+  const listeners = new Map();
+  const reports = [];
+  let registrations = 0;
+  class Element { matches() { return true; } }
+  const context = vm.createContext({
+    chrome: { runtime: { id: "tabwise", sendMessage: (message, callback) => { reports.push(message.state); callback(); } } },
+    document: { addEventListener: (type, listener) => { registrations++; listeners.set(type, listener); } },
+    location: { href: "https://example.test/" }, Element
+  });
+  vm.runInContext(script, context);
+  listeners.get("input")({ target: new Element() });
+  assert.equal(reports.at(-1).dirty, true);
+  vm.runInContext(script, context);
+  assert.equal(registrations, 5);
+  assert.equal(reports.at(-1).dirty, true);
+});
+
+test("reinjection reconnects an invalidated reporter without losing protection", () => {
+  const reports = [];
+  const runtime = { id: "tabwise", lastError: { message: "Extension context invalidated." },
+    sendMessage: (message, callback) => { reports.push(message.state); callback(); } };
+  const context = vm.createContext({ chrome: { runtime }, document: { addEventListener() {} },
+    location: { href: "https://example.test/" }, Element: class {} });
+  vm.runInContext(script, context);
+  runtime.lastError = undefined;
+  vm.runInContext(script, context);
+  assert.equal(reports.length, 2);
+  assert.equal(reports.at(-1).ready, true);
+});
+
+test("upgrading an existing legacy script retains known unsaved edits and media protection", () => {
+  const reports = [];
+  const context = vm.createContext({
+    chrome: { runtime: { id: "tabwise", sendMessage: (message, callback) => { reports.push(message.state); callback(); } } },
+    document: { addEventListener() {} }, location: { href: "https://example.test/" }, Element: class {}
+  });
+  vm.runInContext("let dirty = true; let upload = false; let media = true;", context);
+  vm.runInContext(script, context);
+  assert.equal(reports.at(-1).dirty, true);
+  assert.equal(reports.at(-1).media, true);
+});

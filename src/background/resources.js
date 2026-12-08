@@ -6,7 +6,9 @@ import { getActivity, getResourceSnapshots, getSettings, queueStorage, removeRes
 import { samplingBatch, samplingPlan } from "../shared/sampling-policy.js";
 
 const origins = ["http://*/*", "https://*/*"];
-export function createResources({ foreground = () => false } = {}) {
+const canSample = (tab) => tab?.id && !tab.incognito && isSuspendableUrl(tab.url)
+  && !tab.discarded && !tab.frozen && !tab.pendingUrl && tab.status !== "loading";
+export function createResources({ foreground = () => false, sampleTimeoutMs = 1500 } = {}) {
   let queue = Promise.resolve();
   const versions = new Map();
   const epoch = crypto.randomUUID();
@@ -16,21 +18,33 @@ export function createResources({ foreground = () => false } = {}) {
     queue = next;
     return next;
   }
-  async function collect(tabs, persist, concurrency = 4) {
-    if (!await chrome.permissions.contains({ origins })) return { ok: false, permissionRequest: { origins },
-      reason: "请允许网页访问权限，以测量各网页的 JavaScript 堆内存。" };
-    const measurements = await mapConcurrent(tabs, concurrency, async (tab) => {
-      const version = revision(tab.id);
-      const result = await chrome.scripting.executeScript({
+  async function measure(tab) {
+    const version = revision(tab.id);
+    const current = await chrome.tabs.get(tab.id).catch(() => null);
+    if (!canSample(current) || current.url !== tab.url || version !== revision(tab.id)) return null;
+    let timer;
+    try {
+      const result = await Promise.race([chrome.scripting.executeScript({
         target: { tabId: tab.id },
         func: () => {
           const memory = performance.memory;
           return memory ? { usedJSHeapSize: memory.usedJSHeapSize, totalJSHeapSize: memory.totalJSHeapSize } : null;
         }
-      }).catch(() => []);
-      return { tabId: tab.id, url: tab.url, heap: version === revision(tab.id) && result[0]?.result
-        ? { ...result[0].result, revision: `${epoch}:${version}` } : null };
-    });
+      }), new Promise((resolve) => { timer = setTimeout(() => resolve([]), sampleTimeoutMs); })]);
+      if (!result[0]?.result) return null;
+      const fresh = await chrome.tabs.get(tab.id).catch(() => null);
+      return canSample(fresh) && fresh.url === tab.url && version === revision(tab.id)
+        ? { ...result[0].result, revision: `${epoch}:${version}` } : null;
+    } catch {
+      return null;
+    } finally { clearTimeout(timer); }
+  }
+  async function collect(tabs, persist, concurrency = 4) {
+    if (!await chrome.permissions.contains({ origins })) return { ok: false, permissionRequest: { origins },
+      reason: "请允许网页访问权限，以测量各网页的 JavaScript 堆内存。" };
+    const measurements = await mapConcurrent(tabs, concurrency, async (tab) => ({
+      tabId: tab.id, url: tab.url, heap: await measure(tab)
+    }));
     const current = await chrome.tabs.query({});
     const previous = Object.fromEntries(Object.entries(await getResourceSnapshots()).filter(([id, sample]) => {
       const version = versions.get(Number(id));
@@ -48,7 +62,7 @@ export function createResources({ foreground = () => false } = {}) {
     return { ok: true, mode: "heap", measuredAt: Date.now(), renderers: buildHeapDiagnostics(tabs, heapByTab) };
   }
   return {
-    revision, run,
+    revision, documentVersion: (id) => `${epoch}:${revision(id)}`, run,
     invalidate(id, removed = false) {
       versions.set(id, revision(id) + 1);
       return run(async () => {
@@ -61,7 +75,7 @@ export function createResources({ foreground = () => false } = {}) {
         const settings = await getSettings();
         if (!settings.resourceSampling || settings.resourceSamplingMode === "off") return;
         const { heapScanState = {} } = await chrome.storage.session.get("heapScanState");
-        const tabs = (await chrome.tabs.query({})).filter((tab) => tab.id && !tab.incognito && isSuspendableUrl(tab.url) && !tab.discarded);
+        const tabs = (await chrome.tabs.query({})).filter(canSample);
         const plan = samplingPlan({ mode: settings.resourceSamplingMode, count: tabs.length, foreground: foreground() });
         if (!force && Date.now() - (heapScanState.at || 0) < plan.intervalMs) return;
         const batch = samplingBatch(tabs, heapScanState.cursor, plan.size, await getActivity(), await getResourceSnapshots());
@@ -70,7 +84,7 @@ export function createResources({ foreground = () => false } = {}) {
       });
     },
     async diagnostics() {
-      const tabs = (await chrome.tabs.query({})).filter((tab) => tab.id && !tab.incognito && isSuspendableUrl(tab.url) && !tab.discarded);
+      const tabs = (await chrome.tabs.query({})).filter(canSample);
       const hasProcessApi = Boolean(chrome.processes?.getProcessIdForTab && chrome.processes?.getProcessInfo);
       if (hasProcessApi && await chrome.permissions.contains({ permissions: ["processes"] })) {
         await run(() => collect(tabs, true));

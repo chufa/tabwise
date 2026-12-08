@@ -32,6 +32,8 @@ import { idleMinutesForUrl, normalizeIdleRules, temporaryProtectionReason } from
 import { normalizeWorkspaceFilters } from "../shared/workspace-metadata.js";
 import { getEffects, recordEffect } from "../shared/storage.js";
 import { createResources } from "./resources.js";
+import { createPageProtection } from "./page-protection.js";
+import { createNativeResources } from "./native-resources.js";
 import { suspensionTransaction } from "../shared/suspension-transaction.js";
 import { createOrganization } from "./organization.js";
 import { createContextManager, CONTEXT_COMMANDS } from "./context-manager.js";
@@ -79,7 +81,7 @@ chrome.storage.onChanged?.addListener((changes) => {
   if (changes.settings) browserHistory.invalidate();
   if (changes.settings) browserBookmarks.invalidate();
   const indexKeys = ["workspaces", "recoveryCheckpoints", "recentSuspensions", "closedPages", "suspensionRecords", "suspensionRestoreRecords", "lastActivity", "settings"];
-const displayKeys = [...indexKeys, "resourceSnapshots", "resourceReviews", "operationJournal", "restoreTasks", "batchTasks", "workspaceBindings", "temporaryTabProtection", "effectHistory", "backupManagement", "contextTasks"];
+const displayKeys = [...indexKeys, "resourceSnapshots", "resourceReviews", "operationJournal", "restoreTasks", "batchTasks", "workspaceBindings", "temporaryTabProtection", "effectHistory", "backupManagement", "contextTasks", "browserResourceStats"];
   if (Object.keys(changes).some((key) => displayKeys.includes(key))) stateChanged(Object.keys(changes).some((key) => indexKeys.includes(key)));
 });
 const tabQueues = new Map();
@@ -102,6 +104,8 @@ const reviewRunner = createReviewRunner({ read: getResourceReviews, write: saveR
 reviewRunner.ready.catch(console.error);
 let scheduleQueue = Promise.resolve();
 const resources = createResources({ foreground: () => livePorts.size > 0 });
+const pageProtection = createPageProtection({ getSettings, getProtectionStates });
+const nativeResources = createNativeResources({ getSettings, changeSettings });
 const refreshResourceSnapshots = resources.refresh;
 const getResourceDiagnostics = resources.diagnostics;
 const enableResourceSampling = resources.enable;
@@ -375,6 +379,7 @@ function sanitizeSettings(current, update) {
     workspaceFilters: update.workspaceFilters === undefined ? current.workspaceFilters : normalizeWorkspaceFilters(update.workspaceFilters),
     backupReminderDays: Number.isFinite(Number(update.backupReminderDays)) ? Math.min(365, Math.max(0, Math.round(Number(update.backupReminderDays)))) : current.backupReminderDays,
     autoSuspend: typeof update.autoSuspend === "boolean" ? update.autoSuspend : current.autoSuspend,
+    browserStatsEnabled: current.browserStatsEnabled,
     suspensionMode: update.suspensionMode === SUSPENSION_MODES.SMART || update.suspensionMode === SUSPENSION_MODES.CONSERVATIVE
       ? update.suspensionMode
       : current.suspensionMode,
@@ -466,15 +471,19 @@ async function getProtectionStates() {
 }
 
 async function setProtectionState(tabId, state) {
-  const states = await getProtectionStates();
-  states[tabId] = { ...state, updatedAt: Date.now() };
-  await chrome.storage.session.set({ [PAGE_PROTECTION_KEY]: states });
+  await queueStorage("session", async () => {
+    const states = await getProtectionStates();
+    states[tabId] = { ...state, updatedAt: Date.now() };
+    await chrome.storage.session.set({ [PAGE_PROTECTION_KEY]: states });
+  });
 }
 
 async function removeProtectionState(tabId) {
-  const states = await getProtectionStates();
-  delete states[tabId];
-  await chrome.storage.session.set({ [PAGE_PROTECTION_KEY]: states });
+  await queueStorage("session", async () => {
+    const states = await getProtectionStates();
+    delete states[tabId];
+    await chrome.storage.session.set({ [PAGE_PROTECTION_KEY]: states });
+  });
 }
 
 async function registerProtectionScript() {
@@ -491,23 +500,21 @@ async function registerProtectionScript() {
 }
 
 async function initializeExistingProtection() {
-  const tabs = await chrome.tabs.query({});
-  await mapConcurrent(tabs.filter((tab) => tab.id && isSuspendableUrl(tab.url)), 4,
-    (tab) => chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["src/content/protection.js"] }).catch(() => {}));
+  await pageProtection.initialize();
 }
 
 async function setSuspensionMode(mode) {
-  const settings = await getSettings();
+  if (![SUSPENSION_MODES.SMART, SUSPENSION_MODES.CONSERVATIVE].includes(mode)) return { ok: false, reason: "未知的休眠保护模式" };
   if (mode === SUSPENSION_MODES.SMART) {
     const granted = await chrome.permissions.contains({ origins: SMART_ORIGINS });
     if (!granted) return { ok: false, reason: "未授予网页保护权限，已保留保守模式" };
     await registerProtectionScript();
-    await initializeExistingProtection();
   } else {
     await chrome.scripting.unregisterContentScripts({ ids: [PAGE_PROTECTION_SCRIPT_ID] }).catch(() => {});
     await chrome.storage.session.remove(PAGE_PROTECTION_KEY);
   }
-  await saveSettings({ ...settings, suspensionMode: mode });
+  await changeSettings((settings) => ({ ...settings, suspensionMode: mode }));
+  if (mode === SUSPENSION_MODES.SMART) initializeExistingProtection().catch(reportWorkerError);
   return { ok: true, mode };
 }
 
@@ -593,16 +600,21 @@ async function protectTab(message) {
   return { ok: true };
 }
 
-async function suspendTab(tabId, reason = "manual", allowProtected = false, expected, aggregate = false) {
+async function suspendTab(tabId, reason = "manual", allowProtected = false, expected, aggregate = false, manual = {}) {
   return runForTab(tabId, async () => {
     let recordId;
     try {
       const [settings, tab] = await Promise.all([getSettings(), chrome.tabs.get(tabId)]);
+      if (manual.expectedUrl !== undefined && manual.expectedUrl !== tab.url
+        || manual.expectedDocumentVersion !== undefined && manual.expectedDocumentVersion !== resources.documentVersion(tabId)) {
+        return { ok: false, reason: "页面已变化，请刷新后重新选择" };
+      }
+      if (manual.allowActive && tab.incognito) return { ok: false, reason: "隐私窗口不保存休眠记录" };
       const sample = (await getResourceSnapshots())[tabId];
       const temporaryReason = await temporaryBlock(tab);
       if (temporaryReason) return { ok: false, reason: temporaryReason };
       const blockReason = expected ? await batchBlock(tab, settings, expected) : allowProtected
-        ? directSuspensionBlockReason(tab, extensionOrigin)
+        ? directSuspensionBlockReason(tab, extensionOrigin, manual.allowActive)
         : settings.suspensionMode === SUSPENSION_MODES.SMART
           ? smartSuspensionBlockReason(tab, settings, extensionOrigin, (await getProtectionStates())[tab.id])
           : suspensionBlockReason(tab, settings, extensionOrigin);
@@ -617,7 +629,7 @@ async function suspendTab(tabId, reason = "manual", allowProtected = false, expe
         originalUrl: tab.url,
         title: tab.title || domainForUrl(tab.url),
         suspendedAt: Date.now(),
-        mode: sitePolicyForUrl(tab.url, settings) === "native" || settings.suspensionStrategy === SUSPENSION_STRATEGIES.NATIVE_DISCARD
+        mode: !manual.allowActive && (sitePolicyForUrl(tab.url, settings) === "native" || settings.suspensionStrategy === SUSPENSION_STRATEGIES.NATIVE_DISCARD)
           ? SUSPENSION_STRATEGIES.NATIVE_DISCARD : SUSPENSION_STRATEGIES.PLACEHOLDER,
         state: SUSPENSION_STATES.SUSPENDING,
         reason
@@ -628,19 +640,20 @@ async function suspendTab(tabId, reason = "manual", allowProtected = false, expe
       const freshTab = await chrome.tabs.get(tabId);
       const freshSettings = await getSettings();
       const freshBlock = await temporaryBlock(freshTab) || (expected ? await batchBlock(freshTab, freshSettings, expected)
-        : allowProtected ? directSuspensionBlockReason(freshTab, extensionOrigin)
+        : allowProtected ? directSuspensionBlockReason(freshTab, extensionOrigin, manual.allowActive)
           : freshSettings.suspensionMode === SUSPENSION_MODES.SMART
             ? smartSuspensionBlockReason(freshTab, freshSettings, extensionOrigin, (await getProtectionStates())[tabId])
             : suspensionBlockReason(freshTab, freshSettings, extensionOrigin));
       const idleChanged = reason === "idle" && (!freshSettings.autoSuspend || freshSettings.pauseUntil > Date.now()
         || !isIdleLongEnough(await getActivity(), tabId, idleMinutesForUrl(freshTab.url, freshSettings) * 60_000));
-      if (freshTab.url !== tab.url || freshTab.active || freshBlock || idleChanged) {
+      if (freshTab.url !== tab.url || freshTab.active && !manual.allowActive || freshBlock || idleChanged
+        || manual.expectedDocumentVersion !== undefined && manual.expectedDocumentVersion !== resources.documentVersion(tabId)) {
         throw new Error("Tab changed before suspension");
       }
       },
       apply: async () => {
       let mode = SUSPENSION_STRATEGIES.PLACEHOLDER;
-      if (sitePolicyForUrl(tab.url, settings) === "native" || settings.suspensionStrategy === SUSPENSION_STRATEGIES.NATIVE_DISCARD) {
+      if (record.mode === SUSPENSION_STRATEGIES.NATIVE_DISCARD) {
         const discarded = await chrome.tabs.discard(tabId);
         if (!discarded?.discarded) {
           throw new Error("浏览器拒绝卸载该标签页");
@@ -794,8 +807,10 @@ async function restoreCheckpoint(checkpointId) {
   return restorer.all("checkpoint", checkpointId);
 }
 
-async function getDashboard() {
-  await refreshResourceSnapshots();
+async function getDashboard({ includeBrowserStats = false, refreshBrowserStats = false } = {}) {
+  // Optional webpage measurements must not delay the dashboard or its refresh.
+  refreshResourceSnapshots().catch(reportWorkerError);
+  if (refreshBrowserStats) nativeResources.refresh().catch(reportWorkerError);
   const { temporaryTabProtection = {} } = await chrome.storage.session.get("temporaryTabProtection");
   const [settings, records, tabs, activity, observedAt, protectionStates, resourceSnapshots, workspaces] = await Promise.all([getSettings(), getRecords(), chrome.tabs.query({}), getActivity(), getObservedAt(), getProtectionStates(), getResourceSnapshots(), getWorkspaces()]);
   const recordsByTab = new Map(Object.values(records).map((record) => [record.tabId, record]));
@@ -814,6 +829,10 @@ async function getDashboard() {
       url: record?.originalUrl || tab.url || "",
       domain: domainForUrl(record?.originalUrl || tab.url || ""),
       active: Boolean(tab.active),
+      frozen: Boolean(tab.frozen),
+      loading: tab.status === "loading",
+      unloaded: tab.status === "unloaded" && !tab.discarded,
+      documentVersion: resources.documentVersion(tab.id),
       temporarilyProtected: Boolean(temporaryProtectionReason(tab, temporaryTabProtection)),
       idleMinutes: idleMinutesForUrl(tab.url, settings),
       incognito: Boolean(tab.incognito),
@@ -841,6 +860,7 @@ async function getDashboard() {
   const { heapHistory = {} } = await chrome.storage.session.get("heapHistory");
   return {
     settings,
+    browserResources: includeBrowserStats ? await nativeResources.snapshot() : undefined,
     effects: await getEffects(),
     backup: await backups.status(),
     tabs: rows,
@@ -1324,7 +1344,10 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === CHECKPOINT_ALARM_NAME) createRecoveryCheckpoint().catch(console.error);
   if (alarm.name === RESOURCE_REVIEW_ALARM_NAME) scheduleResourceReview().catch(console.error);
 });
-chrome.tabs.onActivated.addListener(({ tabId }) => { touchTab(tabId); stateChanged(); });
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  touchTab(tabId); stateChanged();
+  pageProtection.ensure(tabId, true).catch(reportWorkerError);
+});
 chrome.tabs.onCreated?.addListener((tab) => { pageTracker.remember(tab).catch(console.error); stateChanged(); });
 chrome.tabs.onMoved?.addListener(() => stateChanged());
 chrome.tabs.onAttached?.addListener(() => stateChanged());
@@ -1345,6 +1368,9 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   stateChanged();
 });
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.frozen === false || changeInfo.status === "complete") {
+    pageProtection.ensure(tabId, changeInfo.frozen === false).catch(reportWorkerError);
+  }
   if (tab) pageTracker.remember(tab).catch(console.error);
   stateChanged(Boolean(changeInfo.url || changeInfo.title !== undefined || changeInfo.discarded !== undefined || changeInfo.pinned !== undefined));
   if (changeInfo.url || changeInfo.title !== undefined || changeInfo.status === "loading") invalidateAiTab(tabId);
@@ -1428,6 +1454,13 @@ function handleMessage(message, sender, sendResponse) {
   }
   const searchUi = ["src/sidepanel/sidepanel.html", "src/popup/popup.html", "src/options/options.html"].some((path) => isExtensionPage(sender, path));
   const sidepanelSearchUi = isExtensionPage(sender, "src/sidepanel/sidepanel.html");
+  if (["getBrowserResourceStats", "setBrowserStatsEnabled"].includes(message.type) && !searchUi) {
+    sendResponse({ state: "permission", reason: "请从 TabWise 界面访问本机资源" }); return false;
+  }
+  if (message.type === "directSuspendTab" && message.allowActive === true
+    && (!searchUi || !sender.documentId || message.confirmed !== true || typeof message.expectedUrl !== "string" || typeof message.expectedDocumentVersion !== "string")) {
+    sendResponse({ ok: false, reason: "当前页休眠需要界面确认与有效页面身份" }); return false;
+  }
   if ((["searchPageCatalog", "setHistorySearch", "setBookmarkSearch", "pinSearchResult"].includes(message.type)
     || message.type === "openSearchResult" && ["history", "bookmark"].includes(message.result?.source)) && !searchUi) {
     sendResponse({ ok: false, reason: "请从 TabWise 查询页面操作。" });
@@ -1442,7 +1475,9 @@ function handleMessage(message, sender, sendResponse) {
     windowId: searchFilters.windowId, domain: searchFilters.domain, periodDays: searchFilters.periodDays,
     sort: searchFilters.sort, deduplicate: searchFilters.deduplicate === true };
   const tasks = {
-    getDashboard,
+    getDashboard: () => getDashboard({ includeBrowserStats: searchUi, refreshBrowserStats: searchUi && message.browserStats === true }),
+    getBrowserResourceStats: () => nativeResources.refresh(message.force === true),
+    setBrowserStatsEnabled: () => nativeResources.setEnabled(message.enabled === true),
     getHealth,
     getDiagnostics,
     clearDiagnostics: async () => { await clearDiagnostics(); return { ok: true }; },
@@ -1482,7 +1517,9 @@ function handleMessage(message, sender, sendResponse) {
     pinSearchResult: () => pinSearchResult(message.result),
     getSuspendedRecord: () => getSuspendedRecordForSender(message.recordId, sender),
     suspendTab: () => suspendTab(message.tabId),
-    directSuspendTab: () => suspendTab(message.tabId, "direct", true),
+    directSuspendTab: () => suspendTab(message.tabId, "direct", true, undefined, false, {
+      allowActive: message.allowActive === true, expectedUrl: message.expectedUrl, expectedDocumentVersion: message.expectedDocumentVersion
+    }),
     protectTab: () => protectTab(message),
     unprotectTab: () => protectTab({ ...message, duration: "remove" }),
     restoreRecord: () => restoreRecord(message.recordId,
@@ -1619,6 +1656,7 @@ function handleMessage(message, sender, sendResponse) {
   if (message.type === "pageProtection") {
     if (!sender.tab || !message.state || sender.tab.url !== message.state.url) return false;
     setProtectionState(sender.tab.id, {
+      url: message.state.url,
       ready: Boolean(message.state.ready),
       dirty: Boolean(message.state.dirty),
       upload: Boolean(message.state.upload),
@@ -1639,4 +1677,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   return handleMessage(message, sender, sendResponse);
+});
+
+chrome.permissions.onRemoved?.addListener((request) => {
+  if (request.permissions?.includes("nativeMessaging")) nativeResources.revoked().catch(reportWorkerError);
 });

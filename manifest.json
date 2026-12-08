@@ -15,7 +15,7 @@
     "http://*/*",
     "https://*/*"
   ],
-  "optional_permissions": ["history", "bookmarks"],
+  "optional_permissions": ["history", "bookmarks", "nativeMessaging"],
   "background": {
     "service_worker": "src/background/service-worker.js",
     "type": "module"

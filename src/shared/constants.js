@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   workspaceFilters: [],
   backupReminderDays: 0,
   autoSuspend: false,
+  browserStatsEnabled: false,
   suspensionMode: "conservative",
   suspensionStrategy: "placeholder",
   semanticSearch: false,

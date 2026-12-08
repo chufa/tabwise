@@ -106,9 +106,9 @@ export function smartSuspensionBlockReason(tab, settings, extensionOrigin, prote
   return "";
 }
 
-export function directSuspensionBlockReason(tab, extensionOrigin) {
+export function directSuspensionBlockReason(tab, extensionOrigin, allowActive = false) {
   if (!tab?.id) return "Tab is unavailable";
-  if (tab.active) return "Active tab";
+  if (tab.active && !allowActive) return "Active tab";
   if (tab.status === "loading") return "Still loading";
   if (tab.discarded) return "Already discarded by browser";
   if (!isSuspendableUrl(tab.url)) return "Not a web page";

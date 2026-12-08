@@ -62,6 +62,9 @@ globalThis.chrome = {
     }
   },
   scripting: {
+    getRegisteredContentScripts: async () => [],
+    registerContentScripts: async () => {},
+    unregisterContentScripts: async () => {},
     async executeScript({ target }) {
       measured.push(target.tabId); inFlight++; peak = Math.max(peak, inFlight);
       await new Promise((resolve) => setTimeout(resolve, 2));
@@ -93,6 +96,8 @@ test("worker samples 25 tabs per round with concurrency four, retains other samp
     if (stores.session.heapScanState) stores.session.heapScanState.at = 0;
     const before = measured.length;
     await message("getDashboard");
+    await settle(() => measured.length - before === 25
+      && Object.keys(stores.session.resourceSnapshots || {}).length === Math.min((round + 1) * 25, 123));
     assert.equal(measured.length - before, 25);
     assert.equal(Object.keys(stores.session.resourceSnapshots).length, Math.min((round + 1) * 25, 123));
   }
@@ -106,6 +111,7 @@ test("worker samples 25 tabs per round with concurrency four, retains other samp
   tabs.find((tab) => tab.id === 3).discarded = true;
   stores.session.heapScanState.at = 0;
   await message("getDashboard");
+  await settle(() => !stores.session.resourceSnapshots[1] && !stores.session.resourceSnapshots[2] && !stores.session.resourceSnapshots[3]);
   assert.equal(stores.session.resourceSnapshots[1], undefined);
   assert.equal(stores.session.resourceSnapshots[2], undefined);
   assert.equal(stores.session.resourceSnapshots[3], undefined);
@@ -567,4 +573,76 @@ test("history catalog stays local, paginates, validates native visits and refuse
   assert.equal(revoked.historyStatus.state, "permission-required");
   assert.equal(revoked.total, 0);
   await message("setHistorySearch", { enabled: false });
+});
+
+test("dashboard stays usable with cached data while a webpage sample has not returned", async () => {
+  const id = 12001;
+  tabs = [{ id, url: "https://stalled.test/page", title: "Stalled sample", windowId: 1, status: "complete" },
+    { id: id + 1, url: "https://stalled.test/frozen", title: "Frozen page", windowId: 1, status: "complete", frozen: true }];
+  stores.local.settings = { autoSuspend: false, resourceSampling: true, resourceSamplingMode: "normal" };
+  stores.session.heapScanState = { at: 0 };
+  stores.session.resourceSnapshots = { [id]: { url: tabs[0].url, usedJSHeapSize: 1234, totalJSHeapSize: 2468, updatedAt: Date.now() } };
+  let release;
+  let sampling = false;
+  const held = new Promise((resolve) => { release = resolve; });
+  onSample = async (tabId) => { if (tabId === id) { sampling = true; await held; } };
+  const first = message("getDashboard");
+  let timer;
+  try {
+    const dashboard = await Promise.race([first, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("dashboard waited for the stalled sample")), 500);
+    })]);
+    assert.equal(dashboard.tabs.length, 2);
+    assert.equal(dashboard.tabs.find((tab) => tab.id === id).memory.usedJSHeapSize, 1234);
+    assert.equal(dashboard.summary.jsHeapEligibleTabs, 2, "frozen pages remain memory-resident and can have cached measurements");
+    await settle(() => sampling);
+    const refreshed = await message("getDashboard");
+    assert.equal(refreshed.tabs.length, 2);
+    assert.equal(refreshed.tabs.find((tab) => tab.id === id).memory.usedJSHeapSize, 1234);
+  } finally {
+    clearTimeout(timer);
+    stores.local.settings.resourceSampling = false;
+    onSample = null;
+    release();
+    await first;
+    await settle(() => inFlight === 0);
+  }
+});
+
+test("smart protection settings save without waiting for a frozen webpage", async () => {
+  const id = 13001;
+  tabs = [{ id, url: "https://smart.test/frozen", windowId: 1, status: "complete", frozen: true }];
+  stores.local.settings = { autoSuspend: false, suspensionMode: "conservative", resourceSampling: false };
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  onSample = async () => held;
+  const pending = message("setSuspensionMode", { mode: "smart" });
+  let timer;
+  try {
+    const result = await Promise.race([pending, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("smart settings waited for a frozen webpage")), 500);
+    })]);
+    assert.equal(result.ok, true);
+    assert.equal(stores.local.settings.suspensionMode, "smart");
+    assert.equal((await message("updateSettings", { settings: { autoSuspend: true, idleMinutes: 30 } })).autoSuspend, true);
+  } finally {
+    clearTimeout(timer); onSample = null; release(); await pending;
+    await settle(() => inFlight === 0);
+  }
+});
+
+test("current-page manual suspension requires trusted confirmation and current document identity", async () => {
+  const id = 19001;
+  tabs = [{ id, title: "Current fixture", url: "https://current.test/page", windowId: 1, status: "complete", active: true }];
+  stores.local.settings = { autoSuspend: false, resourceSampling: false, suspensionStrategy: "native-discard" };
+  const current = (await message("getDashboard")).tabs[0];
+  const request = { tabId: id, allowActive: true, confirmed: true, expectedUrl: current.url, expectedDocumentVersion: current.documentVersion };
+  assert.equal((await message("directSuspendTab", { ...request, confirmed: false })).ok, false);
+  assert.equal((await message("directSuspendTab", request, { ...sender, url: "https://foreign.test/" })).ok, false);
+  assert.equal((await message("directSuspendTab", { ...request, expectedDocumentVersion: "stale" })).ok, false);
+  assert.equal(tabs[0].url, current.url);
+  const result = await message("directSuspendTab", request);
+  assert.equal(result.ok, true);
+  assert.match(tabs[0].url, /suspended\.html#/);
+  assert.equal(stores.local.suspensionRecords[result.recordId].mode, "placeholder");
 });

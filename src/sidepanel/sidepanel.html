@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="../shared/workspace-ui.css">
     <link rel="stylesheet" href="context-ui.css">
     <link rel="stylesheet" href="../shared/interface.css">
+    <link rel="stylesheet" href="../shared/page-actions.css">
   </head>
   <body class="panel-surface" data-navigation="sidepanel">
     <div class="panel-header">
@@ -111,11 +112,12 @@
         </div>
       </div>
       <div id="view-resources" class="surface-view" role="tabpanel" aria-labelledby="nav-resources" data-view="resources" hidden>
+        <section id="browser-resources" class="saved-tools" aria-label="Edge 浏览器总体资源"></section>
         <div class="view-intro"><h2>减少浏览器负担</h2><p>先看安全候选，需要时再查看详细诊断。</p></div>
         <dl class="overview" aria-label="当前标签概览"><div><dt>可休眠</dt><dd id="overview-eligible">-</dd></div><div><dt>休眠中</dt><dd id="overview-suspended">-</dd></div><div><dt>JS 堆估算</dt><dd id="overview-heap">-</dd></div></dl>
         <section id="resource-budget" class="saved-tools" aria-label="资源预算"></section>
         <section class="section"><div class="section-heading"><h2>可安全休眠</h2><span id="candidate-count"></span></div><p id="reclaim-summary" class="hint">仅显示通过保护策略和闲置阈值检查的页面。</p><div id="candidates" class="results empty-state">正在评估标签页状态。</div></section>
-        <details class="section tool-disclosure" open><summary>资源诊断</summary><div class="section-heading"><h2 class="visually-hidden">资源诊断</h2><button id="measure-resources" class="quiet-button" type="button">立即更新</button></div><p id="sampling-coverage" class="hint">按需测量网页内存。</p><div id="renderer-diagnostics" class="results empty-state">点击“立即更新”测量当前网页的内存。</div></details>
+        <details class="section tool-disclosure" open><summary>资源诊断</summary><div class="section-heading"><h2 class="visually-hidden">资源诊断</h2><button id="measure-resources" class="quiet-button" type="button">立即更新</button></div><p id="sampling-coverage" class="hint">按需测量网页内存。</p><p class="hint">每页显示最近的 JS 堆采样；未采样时标为未知。CPU 和完整进程内存可在浏览器任务管理器中查看。</p><div id="renderer-diagnostics" class="results empty-state">正在读取已有资源信息。</div></details>
         <details class="section tool-disclosure"><summary>巡检与休眠效果</summary>
           <div class="section-heading"><h2>定时资源巡检</h2><button id="run-resource-review" class="quiet-button" type="button">立即巡检</button></div><p id="review-schedule" class="hint"></p><div id="resource-reviews" class="timeline empty-state">暂无资源巡检记录。</div>
           <section class="saved-tools"><h2>休眠效果</h2><p id="effects" class="hint">正在读取本地记录。</p></section>

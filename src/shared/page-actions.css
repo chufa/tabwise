@@ -1,0 +1,10 @@
+.page-action-dialog { width: min(340px, calc(100vw - 40px)); border: 1px solid var(--ui-line); border-radius: 12px; padding: 18px; background: var(--ui-surface); color: var(--ui-ink); }
+.page-action-dialog::backdrop { background: rgb(0 0 0 / 25%); }
+.page-action-dialog p { margin: 12px 0; overflow-wrap: anywhere; }
+.page-action-button { order: -1; }
+.native-resource-values { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 10px 0; }
+.native-resource-values div { display: grid; gap: 5px; }
+.native-resource-values strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.native-resource-values span { color: var(--ui-muted); font-size: 12px; }
+#browser-resources { margin: 14px 0; padding: 12px 0; border-bottom: 1px solid var(--ui-line); }
+.current-page-action { margin: 10px 0; }

@@ -238,6 +238,18 @@ Use `tw <keywords>` in Chrome's address bar to search. The first result can be o
 
 ## Page memory diagnostics
 
+### Edge 浏览器总体 CPU 和内存
+
+macOS 稳定版 Edge 不提供本扩展可用的 `chrome.processes` 接口。浏览器总体统计通过本机只读适配器获取：CPU 采用进程 CPU 时间差（单核满载为 100%），内存显示当前 Edge 实例的进程内存足迹合计，并展示可读进程覆盖与采样时间。它不读取页面内容、网址、Cookie 或其他应用的资源数据，也不把浏览器总量分配给每个页面。
+
+本机组件按消息启动，读取后退出，没有常驻后台服务。安装命令为 `python3 native/install.py`；它只写用户目录中的受限宿主与 Edge NativeMessagingHosts 注册，不覆盖其他宿主。随后在弹窗或工作台「资源」点击「启用浏览器统计」，授予可选本机通信权限。关闭统计会释放该权限并清除缓存。其他平台未提供此本机采集实现。
+
+### 按单个页面休眠
+
+默认弹窗提供「休眠当前页」，每个标签以及工作台资源、页面搜索结果也有独立休眠/恢复按钮。当前页或受保护网页需要先确认；取消或页面身份变化时不导航。当前页采用本地可点击恢复页，即使全局选择了原生丢弃；其他页面保持已有策略。隐私、内部、加载中和临时保护页面显示不可执行原因。恢复只恢复网址，无法保留任意未保存表单或 JS 状态。
+
+弹窗默认标签列表显示已采样 JS 堆合计，每页显示最近采样值或未采样原因。工作台「资源」直接读取已有快照，并区分冻结、休眠和隐私窗口；「立即更新」只测量可访问的运行中网页。这里的 JS 堆不等于页面完整内存，CPU 和完整进程内存请通过浏览器任务管理器查看。
+
 设置可选关闭、低频或普通后台采样。普通模式每轮最多 25 页，超过 200 个合格页面时降为 15 页，并发最多 4；界面活动时最短 1 分钟，后台为 2–3 分钟。低频模式每轮 8–12 页、并发最多 2，间隔 3–5 分钟。最近活动且未重新采样的页面优先取最多 4 页，其余名额持续轮转，避免饿死旧页面。关闭后不做后台采样，手动资源诊断仍可请求测量。
 
 Automatic idle checks rotate across at most 50 tabs. Untouched samples remain available while closed, discarded and navigated tabs lose stale samples; navigation revisions reject measurements from a changed document even if it returns to the same URL. The dashboard displays measured/eligible coverage and the latest session-only value in each tab row; those values come from different sampling times. Explicit diagnostics may refresh all eligible pages with bounded concurrency. 为保持稳定版 Chrome 的安装兼容性，诊断使用网页 JavaScript 堆采样，不申请仅开发版可用的 `processes` 权限。
@@ -253,7 +265,7 @@ Recovery previews show the selected page count, already-open pages that will be 
 ## Suspension modes
 
 - **保守模式（默认）**：只自动休眠“可信网站”列表中的页面，适合对数据安全要求高的场景。
-- **智能保护模式（可选）**：自动检查所有普通网页。页面出现编辑、文件选择或媒体活动时会保持保护；未获得网页保护权限或未完成检测的页面同样不会自动休眠。启用该模式时，浏览器会请求对网页运行本地保护脚本的权限；TabWise 只保存保护布尔状态，不读取表单内容。
+- **智能保护模式（可选）**：自动检查所有普通网页。页面出现编辑、文件选择或媒体活动时会保持保护；未获得网页保护权限或未完成检测的页面同样不会自动休眠。启用该模式时，浏览器会请求对网页运行本地保护脚本的权限；TabWise 仅在浏览器会话中保存保护状态与页面身份，不读取表单内容。配置保存不等待冻结页；页面激活或解冻后补充探测，单次探测最多等待 1.5 秒。
 
 ## Energy strategies
 
