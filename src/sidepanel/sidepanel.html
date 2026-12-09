@@ -20,25 +20,30 @@
         <div class="saved-actions"><button id="open-palette" class="quiet-button" type="button" title="⌘ / Ctrl K">命令</button><button id="settings" class="quiet-button" type="button">设置</button></div>
       </header>
       <nav class="surface-tabs" role="tablist" aria-label="工作台导航">
-        <button id="nav-tasks" role="tab" aria-controls="view-tasks" data-view-button="tasks" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H5v16h14V5h-3M9 3h6v4H9zM8 12h8M8 16h5"/></svg>任务
+        <button id="nav-home" role="tab" aria-controls="view-home" data-view-button="home" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3zM9 20v-6h6v6"/></svg>首页
         </button>
         <button id="nav-pages" role="tab" aria-controls="view-pages" data-view-button="pages" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v15H3zM3 9h18M7 7h.01M10 7h.01"/></svg>页面
         </button>
-        <button id="nav-resources" role="tab" aria-controls="view-resources" data-view-button="resources" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16v-5M12 16V4M18 16V8"/></svg>资源
-        </button>
-        <button id="nav-history" role="tab" aria-controls="view-history" data-view-button="history" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6M12 7v5l3 2"/></svg>记录
+        <button id="nav-more" role="tab" aria-controls="view-more" data-view-button="more" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>更多
         </button>
       </nav>
     </div>
     <main>
       <section id="restore-preview" class="saved-tools restore-preview" hidden aria-label="恢复预览"></section>
-      <div id="view-tasks" class="surface-view" role="tabpanel" aria-labelledby="nav-tasks" data-view="tasks">
-        <section id="context-memory" class="saved-tools" aria-label="任务记忆"></section>
-        <p class="surface-footnote">任务记忆仅在本机保存。页面恢复与 AI 生成均由你主动发起。</p>
+      <div id="view-home" class="surface-view" role="tabpanel" aria-labelledby="nav-home" data-view="home">
+        <div class="view-intro"><h2>想做什么？</h2><p>直接说一句话，TabWise 在本地执行；涉及页面操作会先确认。</p></div>
+        <form id="ai-command-form" class="ai-command" role="search">
+          <label class="visually-hidden" for="ai-command-input">AI 指令</label>
+          <input id="ai-command-input" type="text" maxlength="240" autocomplete="off" placeholder="例如：休眠所有闲置页面">
+          <button type="submit" class="primary-button">执行</button>
+        </form>
+        <div id="ai-command-examples" class="command-examples" aria-label="示例指令"></div>
+        <div id="ai-command-results" class="results" hidden aria-live="polite"></div>
+        <section class="section"><div class="section-heading"><h2>当前窗口</h2><span id="home-tab-count"></span></div><div id="home-tabs" class="results">正在读取当前窗口…</div></section>
+        <section class="section"><div class="section-heading"><h2>AI 建议</h2></div><div id="home-suggestions" class="suggestion-list">正在分析当前页面…</div></section>
       </div>
       <div id="view-pages" class="surface-view" role="tabpanel" aria-labelledby="nav-pages" data-view="pages" hidden>
         <div class="view-intro"><h2>找回与整理页面</h2><p>从打开的页面、工作区和本地记录中继续。</p></div>
@@ -111,26 +116,48 @@
           </section>
         </div>
       </div>
-      <div id="view-resources" class="surface-view" role="tabpanel" aria-labelledby="nav-resources" data-view="resources" hidden>
-        <section id="browser-resources" class="saved-tools" aria-label="Edge 浏览器总体资源"></section>
-        <div class="view-intro"><h2>减少浏览器负担</h2><p>先看安全候选，需要时再查看详细诊断。</p></div>
-        <dl class="overview" aria-label="当前标签概览"><div><dt>可休眠</dt><dd id="overview-eligible">-</dd></div><div><dt>休眠中</dt><dd id="overview-suspended">-</dd></div><div><dt>JS 堆估算</dt><dd id="overview-heap">-</dd></div></dl>
-        <section id="resource-budget" class="saved-tools" aria-label="资源预算"></section>
-        <section class="section"><div class="section-heading"><h2>可安全休眠</h2><span id="candidate-count"></span></div><p id="reclaim-summary" class="hint">仅显示通过保护策略和闲置阈值检查的页面。</p><div id="candidates" class="results empty-state">正在评估标签页状态。</div></section>
-        <details class="section tool-disclosure" open><summary>资源诊断</summary><div class="section-heading"><h2 class="visually-hidden">资源诊断</h2><button id="measure-resources" class="quiet-button" type="button">立即更新</button></div><p id="sampling-coverage" class="hint">按需测量网页内存。</p><p class="hint">每页显示最近的 JS 堆采样；未采样时标为未知。CPU 和完整进程内存可在浏览器任务管理器中查看。</p><div id="renderer-diagnostics" class="results empty-state">正在读取已有资源信息。</div></details>
-        <details class="section tool-disclosure"><summary>巡检与休眠效果</summary>
-          <div class="section-heading"><h2>定时资源巡检</h2><button id="run-resource-review" class="quiet-button" type="button">立即巡检</button></div><p id="review-schedule" class="hint"></p><div id="resource-reviews" class="timeline empty-state">暂无资源巡检记录。</div>
-          <section class="saved-tools"><h2>休眠效果</h2><p id="effects" class="hint">正在读取本地记录。</p></section>
-          <section class="saved-tools"><h2>标签生命周期</h2><div id="lifecycle" class="lifecycle-list">正在读取状态。</div></section>
-        </details>
-      </div>
-      <div id="view-history" class="surface-view" role="tabpanel" aria-labelledby="nav-history" data-view="history" hidden>
-        <div class="view-intro"><h2>恢复与操作记录</h2><p>查看任务进度、找回页面或撤销最近操作。</p></div>
-        <section id="restore-tasks" class="saved-tools" aria-label="恢复任务中心"></section>
-        <section id="session-tools" class="saved-tools session-tools" aria-label="会话找回"></section>
-        <section class="section"><div class="section-heading"><h2>最近操作与撤销</h2></div><p class="hint">保留本次会话最近 20 次操作。状态已变化的项会跳过。</p><div id="operations" class="timeline empty-state">正在读取操作记录。</div></section>
-        <section class="section"><div class="section-heading"><h2>页面时间线</h2><button id="save-checkpoint" class="quiet-button" type="button">保存恢复点</button></div><div id="timeline" class="timeline empty-state">正在读取本地恢复记录。</div></section>
-        <details class="section tool-disclosure"><summary>本地存储与健康状态</summary><div id="health" class="health-list">正在检查本地存储与任务状态。</div><p id="backup-reminder" class="hint" hidden></p></details>
+      <div id="view-more" class="surface-view" role="tabpanel" aria-labelledby="nav-more" data-view="more" hidden>
+        <div class="view-intro"><h2>更多</h2><p>任务、资源与记录都在这里；常用操作可以直接在首页说一句话。</p></div>
+        <div data-navigation="more">
+          <nav class="sub-tabs" role="tablist" aria-label="更多工具">
+            <button id="nav-more-hub" role="tab" aria-controls="view-more-hub" data-view-button="hub" type="button">概览</button>
+            <button id="nav-tasks" role="tab" aria-controls="view-tasks" data-view-button="tasks" type="button">任务</button>
+            <button id="nav-resources" role="tab" aria-controls="view-resources" data-view-button="resources" type="button">资源</button>
+            <button id="nav-history" role="tab" aria-controls="view-history" data-view-button="history" type="button">记录</button>
+          </nav>
+          <section id="view-more-hub" role="tabpanel" aria-labelledby="nav-more-hub" data-view="hub">
+            <div class="more-grid">
+              <button type="button" class="more-card" data-more-view="tasks"><strong>任务</strong><span>查看批量休眠、恢复与重试进度</span></button>
+              <button type="button" class="more-card" data-more-view="resources"><strong>资源</strong><span>浏览器统计、可休眠候选与预算</span></button>
+              <button type="button" class="more-card" data-more-view="history"><strong>记录</strong><span>撤销最近操作、恢复点与会话找回</span></button>
+            </div>
+          </section>
+          <div id="view-tasks" class="surface-view" role="tabpanel" aria-labelledby="nav-tasks" data-view="tasks" hidden>
+            <section id="context-memory" class="saved-tools" aria-label="任务记忆"></section>
+            <p class="surface-footnote">任务记忆仅在本机保存。页面恢复与 AI 生成均由你主动发起。</p>
+          </div>
+          <div id="view-resources" class="surface-view" role="tabpanel" aria-labelledby="nav-resources" data-view="resources" hidden>
+            <section id="browser-resources" class="saved-tools" aria-label="Edge 浏览器总体资源"></section>
+            <div class="view-intro"><h2>减少浏览器负担</h2><p>先看安全候选，需要时再展开预算与诊断。</p></div>
+            <dl class="overview" aria-label="当前标签概览"><div><dt>可休眠</dt><dd id="overview-eligible">-</dd></div><div><dt>休眠中</dt><dd id="overview-suspended">-</dd></div><div><dt>JS 堆估算</dt><dd id="overview-heap">-</dd></div></dl>
+            <section class="section"><div class="section-heading"><h2>可安全休眠</h2><span id="candidate-count"></span></div><p id="reclaim-summary" class="hint">仅显示通过保护策略和闲置阈值检查的页面。</p><div id="candidates" class="results empty-state">正在评估标签页状态。</div></section>
+            <details class="section tool-disclosure"><summary>预算、诊断与巡检</summary>
+              <section id="resource-budget" class="saved-tools" aria-label="资源预算"></section>
+              <div class="section-heading"><h2>资源诊断</h2><button id="measure-resources" class="quiet-button" type="button">立即更新</button></div><p id="sampling-coverage" class="hint">按需测量网页内存。</p><p class="hint">每页显示最近的 JS 堆采样；未采样时标为未知。CPU 和完整进程内存可在浏览器任务管理器中查看。</p><div id="renderer-diagnostics" class="results empty-state">正在读取已有资源信息。</div>
+              <div class="section-heading"><h2>定时资源巡检</h2><button id="run-resource-review" class="quiet-button" type="button">立即巡检</button></div><p id="review-schedule" class="hint"></p><div id="resource-reviews" class="timeline empty-state">暂无资源巡检记录。</div>
+              <section class="saved-tools"><h2>休眠效果</h2><p id="effects" class="hint">正在读取本地记录。</p></section>
+              <section class="saved-tools"><h2>标签生命周期</h2><div id="lifecycle" class="lifecycle-list">正在读取状态。</div></section>
+            </details>
+          </div>
+          <div id="view-history" class="surface-view" role="tabpanel" aria-labelledby="nav-history" data-view="history" hidden>
+            <div class="view-intro"><h2>恢复与操作记录</h2><p>查看任务进度、找回页面或撤销最近操作。</p></div>
+            <section id="restore-tasks" class="saved-tools" aria-label="恢复任务中心"></section>
+            <section id="session-tools" class="saved-tools session-tools" aria-label="会话找回"></section>
+            <section class="section"><div class="section-heading"><h2>最近操作与撤销</h2></div><p class="hint">保留本次会话最近 20 次操作。状态已变化的项会跳过。</p><div id="operations" class="timeline empty-state">正在读取操作记录。</div></section>
+            <section class="section"><div class="section-heading"><h2>页面时间线</h2><button id="save-checkpoint" class="quiet-button" type="button">保存恢复点</button></div><div id="timeline" class="timeline empty-state">正在读取本地恢复记录。</div></section>
+            <details class="section tool-disclosure"><summary>本地存储与健康状态</summary><div id="health" class="health-list">正在检查本地存储与任务状态。</div><p id="backup-reminder" class="hint" hidden></p></details>
+          </div>
+        </div>
       </div>
     </main>
     <p id="feedback" class="feedback floating-feedback" role="status" aria-live="polite"></p>

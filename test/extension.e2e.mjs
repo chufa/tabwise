@@ -412,7 +412,7 @@ try {
   assert.equal(grouped.count, 2, "grouping should include both requested tabs");
 
   await (await show(control, "#page-search")).fill("react perf");
-  await control.getByText("react-performance", { exact: false }).first().waitFor();
+  await control.locator("#search-results").getByText("react-performance", { exact: false }).first().waitFor();
   const settingsPage = context.waitForEvent("page");
   await control.getByRole("button", { name: "设置" }).click();
   const settings = await settingsPage;

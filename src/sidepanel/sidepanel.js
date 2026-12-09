@@ -1,5 +1,6 @@
 import { escapeHtml, highlightMatch } from "../shared/html.js";
 import { suspensionReasonText } from "../shared/policy.js";
+import { AI_COMMAND_EXAMPLES, parseAiCommand } from "../shared/ai-command.js";
 import { createRestoreUI, createWorkspaceUI } from "../shared/workspace-ui.js";
 import { createRefresh, connectLiveUI, updateHTML } from "../shared/live-ui.js";
 import { createSessionUI } from "../shared/session-ui.js";
@@ -17,8 +18,14 @@ import { createNativeResourceUI } from "../shared/native-resource-ui.js";
 
 const $ = (selector) => document.querySelector(selector);
 const feedbackUI = createFeedback($("#feedback"));
-createNavigation(document.body, { hash: true });
+const initialHash = location.hash.slice(1);
+const mainNavigation = createNavigation(document.body, { hash: true });
 createNavigation(document.querySelector('[data-navigation="pages"]'));
+const moreNavigation = createNavigation(document.querySelector('[data-navigation="more"]'));
+if (["hub", "tasks", "resources", "history"].includes(initialHash)) {
+  mainNavigation.select("more");
+  moreNavigation.select(initialHash);
+}
 let searchTimer;
 let searchVersion = 0;
 let searchPage = 0;
@@ -45,7 +52,7 @@ let aiChosen = [];
 let diagnosticList;
 let diagnosticMode = "heap";
 const loadDashboard = createRefresh(refreshDashboard);
-createPageActions({ getDashboard: () => dashboard, refresh: loadDashboard, feedback: setFeedback });
+const pageActions = createPageActions({ getDashboard: () => dashboard, refresh: loadDashboard, feedback: setFeedback });
 const nativeUI = createNativeResourceUI($("#browser-resources"), loadDashboard, setFeedback);
 const restoreUI = createRestoreUI($("#restore-preview"), setFeedback, loadDashboard);
 const workspaceUI = createWorkspaceUI($("#workspace-manager"), restoreUI, setFeedback, loadDashboard);
@@ -55,6 +62,142 @@ const budgetUI = createBudgetUI($("#resource-budget"), setFeedback, loadDashboar
 const batchUI = createBatchUI(setFeedback, loadDashboard);
 const contextUI = createContextUI($("#context-memory"), { restoreUI, createLocalModel });
 createPalette({ feedback: setFeedback, refresh: loadDashboard, restoreUI, batchUI, getDashboard: () => dashboard, saveButton: $("#save-workspace") });
+
+let homeSearchResults = [];
+updateHTML($("#ai-command-examples"), AI_COMMAND_EXAMPLES.map((text) => `<button type="button" class="command-example" data-command-example="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join(""));
+
+function homeDialog({ title, detail = "", value = null, confirmLabel = "确认" }) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "page-action-dialog";
+    dialog.innerHTML = `<h2>${escapeHtml(title)}</h2>${detail ? `<p>${escapeHtml(detail)}</p>` : ""}
+      ${value === null ? "" : `<label>名称<input data-dialog-input maxlength="80" value="${escapeHtml(value)}"></label>`}
+      <div class="saved-actions"><button type="button" data-dialog-cancel>取消</button><button type="button" class="primary-button" data-dialog-confirm>${escapeHtml(confirmLabel)}</button></div>`;
+    document.body.append(dialog);
+    const finish = (result) => { dialog.close(); dialog.remove(); resolve(result); };
+    dialog.querySelector("[data-dialog-cancel]").addEventListener("click", () => finish(null));
+    dialog.querySelector("[data-dialog-confirm]").addEventListener("click", () => finish(value === null ? true : dialog.querySelector("[data-dialog-input]").value));
+    dialog.addEventListener("cancel", (event) => { event.preventDefault(); finish(null); });
+    dialog.showModal();
+    const input = dialog.querySelector("[data-dialog-input]");
+    if (input) { input.focus(); input.select(); }
+  });
+}
+
+function activeWindowTabs() {
+  const windowId = dashboard?.tabs.find((tab) => tab.active)?.windowId;
+  return (dashboard?.tabs || []).filter((tab) => tab.windowId === windowId);
+}
+
+function activeWindowCandidates() {
+  const ids = new Set(activeWindowTabs().map((tab) => tab.id));
+  return (dashboard?.candidates || []).filter((candidate) => ids.has(candidate.tabId));
+}
+
+async function suspendIdleFromHome() {
+  const candidates = activeWindowCandidates();
+  if (!candidates.length) { setFeedback("当前没有可安全休眠的页面。", true); return; }
+  if (!await homeDialog({ title: `休眠 ${candidates.length} 个闲置页面`, detail: "这些页面已通过保护检查和闲置阈值；进度可在「更多 → 任务」查看。" })) return;
+  const tabIds = candidates.map((candidate) => candidate.tabId);
+  const preview = await chrome.runtime.sendMessage({ type: "prepareBatch", kind: "suspend" });
+  if (!preview?.ok) throw new Error(preview?.reason || "无法准备批量休眠。");
+  const allowed = preview.pages.map((page) => page.tabId).filter((id) => tabIds.includes(id));
+  if (!allowed.length) throw new Error("候选页面已变化，请刷新后重试。");
+  const started = await chrome.runtime.sendMessage({ type: "startBatchPreview", previewId: preview.previewId, tabIds: allowed });
+  if (!started?.ok) throw new Error(started?.reason || "无法开始休眠。");
+  setFeedback(`已开始休眠 ${allowed.length} 个页面。`);
+}
+
+async function restoreRecentFromHome() {
+  const recent = await chrome.runtime.sendMessage({ type: "getRecentSuspensions" });
+  if (!Array.isArray(recent) || !recent.length) { setFeedback("没有可恢复的休眠记录。", true); return; }
+  const result = await chrome.runtime.sendMessage({ type: "restoreRecentSuspension", recordId: recent[0].recordId });
+  if (!result?.ok) throw new Error(result?.reason || "恢复失败。");
+  setFeedback("已恢复最近的休眠页面。");
+}
+
+async function suspendCurrentFromHome() {
+  const tab = dashboard?.tabs.find((item) => item.active);
+  if (!tab) { setFeedback("没有找到当前页面。", true); return; }
+  const result = await pageActions.perform({ ...tab }, "suspend");
+  if (result?.cancelled) return;
+  if (!result?.ok) throw new Error(result?.reason || "休眠失败。");
+  setFeedback("当前页面已休眠。");
+}
+
+async function findFromHome(query) {
+  const pages = await chrome.runtime.sendMessage({ type: "searchPages", query, limit: 6, deduplicate: true });
+  if (!Array.isArray(pages) || !pages.length) { setFeedback(`没有找到「${query}」。`, true); return; }
+  homeSearchResults = pages;
+  const container = $("#ai-command-results");
+  container.hidden = false;
+  updateHTML(container, `<p class="hint">找到 ${pages.length} 项，点击打开：</p>${pages.map((page, index) => `<button type="button" class="command-result" data-command-result="${index}"><strong>${escapeHtml(page.title)}</strong><span>${escapeHtml(page.domain || page.url)}</span></button>`).join("")}`);
+}
+
+function organizeFromHome(request) {
+  revealElement($("#view-organize"));
+  $("#ai-scope").value = "current";
+  $("#ai-request").value = request.slice(0, 240);
+  $("#preview-ai-input").click();
+  setFeedback("已填入整理目标并准备输入预览，请核对后生成。");
+}
+
+async function saveWorkspaceFromHome(name) {
+  const fallback = `工作区 · ${new Date().toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}`;
+  const chosen = await homeDialog({ title: "保存当前窗口", detail: "保存后可在「页面 → 工作区」按需恢复。", value: name || fallback, confirmLabel: "保存" });
+  if (chosen === null) return;
+  const result = await chrome.runtime.sendMessage({ type: "saveWorkspace", name: String(chosen).trim().slice(0, 80) || fallback });
+  if (!result?.ok) throw new Error(result?.reason || "保存失败。");
+  setFeedback("已保存当前窗口为工作区。");
+}
+
+async function runAiCommand(value) {
+  const command = parseAiCommand(value);
+  $("#ai-command-results").hidden = true;
+  if (command.intent === "suspend-idle") return suspendIdleFromHome();
+  if (command.intent === "restore-recent") return restoreRecentFromHome();
+  if (command.intent === "suspend-current") return suspendCurrentFromHome();
+  if (command.intent === "find") return findFromHome(command.query);
+  if (command.intent === "organize") return organizeFromHome(command.request);
+  if (command.intent === "save-workspace") return saveWorkspaceFromHome(command.name);
+  setFeedback(`可以试试：${AI_COMMAND_EXAMPLES.slice(0, 3).join("；")}`, true);
+}
+
+$("#ai-command-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("#ai-command-input");
+  const text = input.value.trim();
+  if (!text) return;
+  const button = event.submitter || $("#ai-command-form button");
+  button.disabled = true;
+  try { await runAiCommand(text); }
+  catch (error) { setFeedback(error.message || "指令未完成", true); }
+  finally { button.disabled = false; }
+});
+$("#ai-command-examples").addEventListener("click", (event) => {
+  const chip = event.target.closest("[data-command-example]");
+  if (!chip) return;
+  $("#ai-command-input").value = chip.dataset.commandExample;
+  $("#ai-command-form").requestSubmit();
+});
+$("#home-suggestions").addEventListener("click", (event) => {
+  const chip = event.target.closest("[data-home-command]");
+  if (!chip) return;
+  $("#ai-command-input").value = chip.dataset.homeCommand;
+  $("#ai-command-form").requestSubmit();
+});
+$("#ai-command-results").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-command-result]");
+  if (!button) return;
+  const page = homeSearchResults[Number(button.dataset.commandResult)];
+  if (!page) return;
+  const result = await chrome.runtime.sendMessage({ type: "openSearchResult", result: page });
+  setFeedback(result?.ok ? "已打开页面。" : result?.reason || "无法打开页面", !result?.ok);
+});
+document.querySelector(".more-grid").addEventListener("click", (event) => {
+  const card = event.target.closest("[data-more-view]");
+  if (card) moreNavigation.select(card.dataset.moreView);
+});
 
 function resetAi() {
   if (aiPrepared) chrome.runtime.sendMessage({ type: "cancelAiGeneration", snapshotId: aiPrepared.snapshot.id }).catch(() => {});
@@ -264,6 +407,32 @@ function renderDiagnostics(result) {
   diagnosticList.setData(result.renderers.map((renderer, index) => ({ ...renderer, listId: renderer.listId ?? renderer.processId ?? index, title: renderer.tabs.map((tab) => tab.title).join(" ") })));
 }
 
+function renderHome(data, recent) {
+  const windowId = data.tabs.find((tab) => tab.active)?.windowId;
+  const tabs = data.tabs.filter((tab) => tab.windowId === windowId && /^https?:/.test(tab.url));
+  $("#home-tab-count").textContent = tabs.length ? `${tabs.length} 页` : "";
+  const shown = tabs.slice(0, 8);
+  const rows = shown.map((tab) => {
+    const status = tab.suspended ? "已休眠" : tab.frozen ? "浏览器已冻结" : tab.status === "protected" ? "已保护" : "已打开";
+    return `<article class="home-tab-row"><div class="home-tab-copy"><strong>${escapeHtml(tab.title)}</strong><span>${escapeHtml(tab.domain || "")} · ${status}</span></div>${pageActionButton(tab)}</article>`;
+  });
+  if (tabs.length > shown.length) rows.push(`<button type="button" class="quiet-button" data-home-all="pages">查看全部 ${tabs.length} 页</button>`);
+  updateHTML($("#home-tabs"), rows.join("") || "当前窗口没有可显示的网页。");
+
+  const suggestions = [];
+  const tabIds = new Set(tabs.map((tab) => tab.id));
+  const windowCandidates = data.candidates.filter((candidate) => tabIds.has(candidate.tabId));
+  if (windowCandidates.length) suggestions.push({ command: "休眠所有闲置页面", label: `休眠 ${windowCandidates.length} 个闲置页面` });
+  if (recent.length) suggestions.push({ command: "恢复刚才那个页面", label: `恢复最近休眠的「${recent[0].title || recent[0].originalUrl}」` });
+  if ((data.organization?.duplicates || []).length) suggestions.push({ command: "按主题整理这些页面", label: `有 ${data.organization.duplicates.length} 组重复页面，按主题整理` });
+  if (tabs.length >= 3) suggestions.push({ command: "保存当前窗口为工作区", label: "保存当前窗口为工作区" });
+  updateHTML($("#home-suggestions"), suggestions.map((item) => `<button type="button" class="suggestion-chip" data-home-command="${escapeHtml(item.command)}">${escapeHtml(item.label)}</button>`).join("") || "暂无建议，直接在上方输入指令。");
+}
+
+$("#home-tabs").addEventListener("click", (event) => {
+  if (event.target.closest("[data-home-all]")) revealElement($("#view-pages"));
+});
+
 async function refreshDashboard() {
   const [data, workspaces, trash, recent, checkpoints, reviews, operations, closed, health, contextTaskResult, searchPresetResult] = await Promise.all([
     chrome.runtime.sendMessage({ type: "getDashboard", browserStats: !document.querySelector("#view-resources").hidden }), chrome.runtime.sendMessage({ type: "getWorkspaces" }),
@@ -347,6 +516,7 @@ async function refreshDashboard() {
     <div><strong>${escapeHtml(entry.title)}</strong><span>${escapeHtml(entry.description)}</span></div>
     <button class="quiet-button" data-action="${entry.action}" data-id="${escapeHtml(entry.id)}" type="button">打开</button>
   </article>`).join("") || "恢复点和最近休眠记录会显示在这里。");
+  renderHome(data, recent);
   await search();
 }
 

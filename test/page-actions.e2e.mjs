@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
+import { show } from "./ui-navigation.mjs";
 
 const extensionPath = path.resolve(process.env.TABWISE_EXTENSION_PATH || ".");
 const profile = await mkdtemp(path.join(os.tmpdir(), "tabwise-page-actions-"));
@@ -49,6 +50,7 @@ try {
   const send = (type, extra = {}) => control.evaluate(({ type, extra }) => chrome.runtime.sendMessage({ type, ...extra }), { type, extra });
   await send("updateSettings", { settings: { autoSuspend: false, resourceSamplingMode: "off" } });
   const page = (await send("getDashboard")).tabs.find((item) => item.url === url);
+  await show(control, "#renderer-diagnostics");
   const button = control.locator(`#renderer-diagnostics [data-page-action="suspend"][data-page-tab="${page.id}"]`);
   await button.waitFor();
   await button.click();

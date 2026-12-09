@@ -20,6 +20,7 @@ try {
   control.setDefaultTimeout(5000);
   await control.setViewportSize({ width: 420, height: 900 });
   await control.goto(`${extensionUrl}/src/sidepanel/sidepanel.html`);
+  await show(control, "#context-memory");
   await control.locator(".context-list").filter({ hasNotText: "正在读取" }).waitFor();
   await control.locator('[data-context="new"]').click();
   const form = control.locator(".context-form");
@@ -34,6 +35,7 @@ try {
   await progress.fill("这段修改尚未保存");
   await control.locator("#nav-pages").click();
   await control.locator("#page-search").fill("恢复");
+  await control.locator("#nav-more").click();
   await control.locator("#nav-tasks").click();
   assert.equal(await progress.inputValue(), "这段修改尚未保存");
   await show(control, '[data-context="preview"]');
@@ -55,13 +57,15 @@ try {
   await control.locator(".context-notice").filter({ hasText: "已保存在本地" }).waitFor();
 
   // Keyboard navigation, explicit search shortcut and retained query.
-  await control.locator("#nav-tasks").focus();
+  await control.locator("#nav-home").focus();
   await control.keyboard.press("ArrowRight");
   assert.equal(await control.locator("#nav-pages").getAttribute("aria-selected"), "true");
   assert.equal(await control.locator("#page-search").inputValue(), "恢复");
+  await control.locator("#nav-more").click();
   await control.locator("#nav-resources").click();
   await control.keyboard.press("/");
   assert.equal(await control.locator("#page-search").evaluate((node) => node === document.activeElement), true);
+  await control.locator("#nav-more").click();
   await control.locator("#nav-tasks").click();
   await control.locator("#open-palette").click();
   await control.locator("#palette-input").fill("保存当前窗口为工作区");
@@ -121,10 +125,11 @@ try {
     for (const width of [320, 420]) {
       await control.emulateMedia({ colorScheme });
       await control.setViewportSize({ width, height: 900 });
-      for (const view of ["tasks", "pages", "resources", "history"]) {
-        await control.locator(`[data-view-button="${view}"]`).first().click();
-        assert.ok(await control.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${view} ${width} ${colorScheme}`);
-        await control.screenshot({ path: path.join(artifacts, `panel-${view}-${colorScheme}-${width}.png`), fullPage: true });
+      const routes = { home: "#ai-command-form", pages: "#view-find", "more-hub": "#view-more-hub", tasks: "#context-memory", resources: "#browser-resources", history: "#restore-tasks" };
+      for (const [name, target] of Object.entries(routes)) {
+        await show(control, target);
+        assert.ok(await control.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} ${width} ${colorScheme}`);
+        await control.screenshot({ path: path.join(artifacts, `panel-${name}-${colorScheme}-${width}.png`), fullPage: true });
       }
     }
     await options.emulateMedia({ colorScheme });
