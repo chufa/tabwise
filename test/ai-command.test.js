@@ -8,8 +8,9 @@ test("routes common natural-language actions without a model call", () => {
   assert.deepEqual(parseAiCommand("休眠当前页"), { intent: "suspend-current" });
   assert.deepEqual(parseAiCommand("恢复刚才那个页面"), { intent: "restore-recent" });
   assert.deepEqual(parseAiCommand("按主题整理这些页面"), { intent: "organize", request: "按主题整理这些页面" });
-  assert.deepEqual(parseAiCommand("保存当前窗口为工作区"), { intent: "save-workspace", name: "" });
-  assert.deepEqual(parseAiCommand("保存当前窗口为“研究资料”"), { intent: "save-workspace", name: "研究资料" });
+  assert.deepEqual(parseAiCommand("保存当前窗口为工作区"), { intent: "save-workspace", name: "", allWindows: false });
+  assert.deepEqual(parseAiCommand("保存当前窗口为“研究资料”"), { intent: "save-workspace", name: "研究资料", allWindows: false });
+  assert.deepEqual(parseAiCommand("保存所有窗口为工作区"), { intent: "save-workspace", name: "", allWindows: true });
 });
 
 test("extracts a local search query and falls back to help", () => {

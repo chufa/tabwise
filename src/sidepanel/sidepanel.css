@@ -171,3 +171,5 @@ button:disabled { cursor: default; opacity: .5; }
 .more-grid { display: grid; gap: 8px; }
 .more-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 12px; border: 1px solid rgba(127,127,127,.35); border-radius: 10px; background: transparent; color: inherit; text-align: left; }
 .more-card span { font-size: 12px; opacity: .7; }
+
+.inline-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: inherit; }

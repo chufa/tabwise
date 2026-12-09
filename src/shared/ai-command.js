@@ -28,7 +28,7 @@ function workspaceName(text) {
 export function parseAiCommand(value) {
   const text = String(value || "").trim();
   if (!text) return { intent: "help" };
-  if (SAVE_WORKSPACE.test(text)) return { intent: "save-workspace", name: workspaceName(text) };
+  if (SAVE_WORKSPACE.test(text)) return { intent: "save-workspace", name: workspaceName(text), allWindows: /(所有|全部|每个)窗口/.test(text) };
   if (RESTORE_RECENT.test(text)) return { intent: "restore-recent" };
   if (SUSPEND_IDLE.test(text)) return { intent: "suspend-idle" };
   if (SUSPEND_CURRENT.test(text)) return { intent: "suspend-current" };

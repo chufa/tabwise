@@ -71,7 +71,7 @@ try {
   await control.locator("#palette-input").fill("保存当前窗口为工作区");
   await control.locator("#palette-results").getByText("保存当前窗口为工作区", { exact: true }).waitFor();
   await control.locator("#palette-input").press("Enter");
-  await control.locator("#save-workspace-form input").waitFor();
+  await control.locator('#save-workspace-form input[name="name"]').waitFor();
   assert.equal(await control.locator("#nav-workspaces").getAttribute("aria-selected"), "true");
   await control.locator("#cancel-workspace").click();
 

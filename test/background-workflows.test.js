@@ -646,3 +646,17 @@ test("current-page manual suspension requires trusted confirmation and current d
   assert.match(tabs[0].url, /suspended\.html#/);
   assert.equal(stores.local.suspensionRecords[result.recordId].mode, "placeholder");
 });
+
+test("browser startup schedules a last-session checkpoint after the restore window", async () => {
+  stores.local.recoveryCheckpoints = [];
+  tabs = [
+    { id: 201, title: "Restored one", url: "https://restored.test/one", windowId: 1, index: 0, status: "complete", pinned: false, active: false, groupId: -1 },
+    { id: 202, title: "Restored two", url: "https://restored.test/two", windowId: 1, index: 1, status: "complete", pinned: false, active: false, groupId: -1 }
+  ];
+  chrome.runtime.onStartup.emit();
+  await settle(() => alarms.has("tabwise-startup-snapshot"));
+  assert.ok(alarms.get("tabwise-startup-snapshot").when > Date.now());
+  chrome.alarms.onAlarm.emit({ name: "tabwise-startup-snapshot" });
+  await settle(() => (stores.local.recoveryCheckpoints || []).length > 0);
+  assert.equal(stores.local.recoveryCheckpoints[0].tabs.length, 2);
+});

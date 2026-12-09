@@ -142,13 +142,13 @@ function organizeFromHome(request) {
   setFeedback("已填入整理目标并准备输入预览，请核对后生成。");
 }
 
-async function saveWorkspaceFromHome(name) {
+async function saveWorkspaceFromHome(name, allWindows = false) {
   const fallback = `工作区 · ${new Date().toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}`;
-  const chosen = await homeDialog({ title: "保存当前窗口", detail: "保存后可在「页面 → 工作区」按需恢复。", value: name || fallback, confirmLabel: "保存" });
+  const chosen = await homeDialog({ title: allWindows ? "保存所有窗口" : "保存当前窗口", detail: "保存后可在「页面 → 工作区」按需恢复。", value: name || fallback, confirmLabel: "保存" });
   if (chosen === null) return;
-  const result = await chrome.runtime.sendMessage({ type: "saveWorkspace", name: String(chosen).trim().slice(0, 80) || fallback });
+  const result = await chrome.runtime.sendMessage({ type: "saveWorkspace", name: String(chosen).trim().slice(0, 80) || fallback, allWindows });
   if (!result?.ok) throw new Error(result?.reason || "保存失败。");
-  setFeedback("已保存当前窗口为工作区。");
+  setFeedback(allWindows ? "已保存所有窗口为工作区。" : "已保存当前窗口为工作区。");
 }
 
 async function runAiCommand(value) {
@@ -159,7 +159,7 @@ async function runAiCommand(value) {
   if (command.intent === "suspend-current") return suspendCurrentFromHome();
   if (command.intent === "find") return findFromHome(command.query);
   if (command.intent === "organize") return organizeFromHome(command.request);
-  if (command.intent === "save-workspace") return saveWorkspaceFromHome(command.name);
+  if (command.intent === "save-workspace") return saveWorkspaceFromHome(command.name, command.allWindows === true);
   setFeedback(`可以试试：${AI_COMMAND_EXAMPLES.slice(0, 3).join("；")}`, true);
 }
 
@@ -726,7 +726,7 @@ $("#save-workspace-form").addEventListener("submit", async (event) => {
   const button = form.querySelector("button");
   button.disabled = true;
   try {
-    const result = await chrome.runtime.sendMessage({ type: "saveWorkspace", name: form.elements.name.value });
+    const result = await chrome.runtime.sendMessage({ type: "saveWorkspace", name: form.elements.name.value, allWindows: form.elements.allWindows.checked });
     if (!result?.id) throw new Error(result?.reason || "无法保存工作区。");
     form.reset(); form.hidden = true;
     setFeedback("已保存当前窗口");

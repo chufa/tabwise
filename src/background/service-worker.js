@@ -1,4 +1,4 @@
-import { ALARM_NAME, ALARM_PERIOD_MINUTES, CHECKPOINT_ALARM_NAME, CHECKPOINT_PERIOD_MINUTES, RESOURCE_REVIEW_ALARM_NAME, SUSPENDED_PAGE, SUSPENSION_MODES, SUSPENSION_STATES, SUSPENSION_STRATEGIES } from "../shared/constants.js";
+import { ALARM_NAME, ALARM_PERIOD_MINUTES, CHECKPOINT_ALARM_NAME, CHECKPOINT_PERIOD_MINUTES, RESOURCE_REVIEW_ALARM_NAME, STARTUP_SNAPSHOT_ALARM_NAME, STARTUP_SNAPSHOT_DELAY_MS, SUSPENDED_PAGE, SUSPENSION_MODES, SUSPENSION_STATES, SUSPENSION_STRATEGIES } from "../shared/constants.js";
 import { directSuspensionBlockReason, domainForUrl, isExpectedSuspensionUrl, isSuspendableUrl, isSuspendedUrl, isTabIdleLongEnough, normalizeDomain, planLocalOrganization, sitePolicyForUrl, smartSuspensionBlockReason, suspensionBlockReason } from "../shared/policy.js";
 import { addRecentSuspension, addRecoveryCheckpoint, addWorkspace, applySyncMetadata, clearDiagnostics, clearLocalHistory, getActivity, getDiagnostics, getObservedAt, getRecentSuspensions, getRecord, getRecords, getRecoveryCheckpoints, getResourceReviews, getResourceSnapshots, getSettings, getSyncHistory, getWorkspaces, migrateStorage, previewSyncMetadata, putRecord, removeActivity, removePrimaryRecord, removeRecentSuspension, removeRecord, removeRecordsForTab, removeResourceSnapshot, reportDiagnostic, restoreSyncHistory, saveResourceSnapshots, saveSettings, syncMetadata, touchTab } from "../shared/storage.js";
 import { buildSuspendCandidate, createPageIndex, searchPageMemory } from "../shared/search.js";
@@ -1358,6 +1358,10 @@ chrome.runtime.onStartup.addListener(async () => {
   await scheduleResourceReview();
   await rebindSuspendedTabs();
   await refreshResourceSnapshots();
+  // Chrome restores the previous session asynchronously; wait before taking
+  // the "last session" checkpoint so the restored tabs are included.
+  await chrome.alarms.clear(STARTUP_SNAPSHOT_ALARM_NAME);
+  await chrome.alarms.create(STARTUP_SNAPSHOT_ALARM_NAME, { when: Date.now() + STARTUP_SNAPSHOT_DELAY_MS });
   if ((await getSettings()).suspensionMode === SUSPENSION_MODES.SMART) {
     await registerProtectionScript();
     await initializeExistingProtection();
@@ -1403,6 +1407,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     })().catch(console.error);
   }
   if (alarm.name === CHECKPOINT_ALARM_NAME) createRecoveryCheckpoint().catch(console.error);
+  if (alarm.name === STARTUP_SNAPSHOT_ALARM_NAME) createRecoveryCheckpoint().catch(console.error);
   if (alarm.name === RESOURCE_REVIEW_ALARM_NAME) scheduleResourceReview().catch(console.error);
 });
 chrome.tabs.onActivated.addListener(({ tabId }) => {
@@ -1598,7 +1603,7 @@ function handleMessage(message, sender, sendResponse) {
     restoreTab: () => restoreTab(message.tabId),
     suspendEligibleTabs: suspendEligibleTabsInCurrentWindow,
     saveWorkspace: () => runOperation(async () => {
-      const snapshot = await currentSessionSnapshot({ currentWindow: true });
+      const snapshot = await currentSessionSnapshot(message.allWindows === true ? {} : { currentWindow: true });
       const workspace = {
         ...snapshot,
         id: crypto.randomUUID(),

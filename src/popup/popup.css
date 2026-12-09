@@ -105,3 +105,5 @@ button:disabled { opacity: .52; cursor: default; transform: none; }
   .suggestion-tab:hover { background: #1f4c4b; }
   .suggestion-tab span { color: #a2c7c5; }
 }
+
+.inline-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: inherit; }

@@ -2,11 +2,16 @@
 export function createRefresh(work) {
   let pending;
   let dirty = false;
+  const transient = /message channel closed|message port closed|extension context invalidated|receiving end does not exist/i;
   return function refresh() {
     dirty = true;
     if (!pending) pending = (async () => {
       try {
         while (dirty) { dirty = false; await work(); }
+      } catch (error) {
+        // Worker restarts and page reloads can close an in-flight channel; the
+        // next live event or manual refresh will recover, so do not surface it.
+        if (!transient.test(String(error?.message || ""))) throw error;
       } finally { pending = null; }
     })();
     return pending;

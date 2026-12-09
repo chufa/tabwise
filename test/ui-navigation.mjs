@@ -3,6 +3,10 @@
 export async function show(page, target) {
   const locator = typeof target === "string" ? page.locator(target) : target;
   await locator.first().waitFor({ state: "attached" });
+  // A persistent error toast can cover the bottom of the panel; dismiss it
+  // like a user would before following navigation.
+  const dismiss = page.locator("#feedback [data-feedback-dismiss]");
+  if (await dismiss.count() && await dismiss.first().isVisible().catch(() => false)) await dismiss.first().click().catch(() => {});
   const views = await locator.first().evaluate((element) => {
     const result = [];
     for (let node = element; node; node = node.parentElement) {

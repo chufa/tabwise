@@ -393,11 +393,13 @@ $("#cancel-workspace").addEventListener("click", () => {
 });
 $("#workspace-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const result = await send({ type: "saveWorkspace", name: $("#workspace-name").value });
+  const allWindows = $("#workspace-all-windows").checked;
+  const result = await send({ type: "saveWorkspace", name: $("#workspace-name").value, allWindows });
   if (result?.id) {
     $("#workspace-name").value = "";
+    $("#workspace-all-windows").checked = false;
     $("#workspace-form").hidden = true;
-    setFeedback("已保存当前窗口");
+    setFeedback(allWindows ? "已保存所有窗口" : "已保存当前窗口");
   } else setFeedback(result?.reason || "无法保存工作区", true);
   await render();
 });

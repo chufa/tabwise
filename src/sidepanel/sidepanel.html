@@ -96,7 +96,7 @@
           </section>
           <section id="view-workspaces" role="tabpanel" aria-labelledby="nav-workspaces" data-view="workspaces" hidden>
             <div class="section-heading"><h2>保存的工作区</h2><button id="save-workspace" class="action-button" type="button">保存当前窗口</button></div>
-            <form id="save-workspace-form" class="saved-tools" hidden><label>工作区名称<input name="name" maxlength="80" required placeholder="例如：本周调研"></label><div class="saved-actions"><button type="submit" class="primary-button">保存窗口</button><button id="cancel-workspace" type="button">取消</button></div></form>
+            <form id="save-workspace-form" class="saved-tools" hidden><label>工作区名称<input name="name" maxlength="80" required placeholder="例如：本周调研"></label><label class="inline-check"><input name="allWindows" type="checkbox"> 包含所有窗口</label><div class="saved-actions"><button type="submit" class="primary-button">保存窗口</button><button id="cancel-workspace" type="button">取消</button></div></form>
             <p class="hint">保存一组页面，下次按需恢复。可编辑成员或合并多个工作区。</p>
             <div id="workspace-manager" class="saved-tools"></div>
           </section>
