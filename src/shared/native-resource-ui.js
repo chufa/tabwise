@@ -13,7 +13,7 @@ export function createNativeResourceUI(root, refresh, feedback) {
       ? `${(bytes / 1024 ** 3).toFixed(2)} GiB` : `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
     root.querySelector("[data-native-status]").textContent = stats
       ? `本机采样 · CPU ${stats.cpuProcessCount}/${stats.processCount}、内存 ${stats.sampledProcessCount}/${stats.processCount} 个进程 · ${new Date(stats.measuredAt).toLocaleTimeString()}。CPU 单核满载为 100%；仅合计已测进程，非页面 JS 堆。`
-      : value.reason || ({ disabled: "需要本机只读适配器；不读取页面内容、网址或 Cookie。", loading: "正在读取本机 Edge 资源…", empty: "点击更新读取浏览器资源。" }[value.state] || "本机资源未提供");
+      : value.reason || ({ disabled: "需要本机只读适配器；不读取页面内容、网址或 Cookie。", loading: "正在读取本机浏览器资源…", empty: "点击更新读取浏览器资源。" }[value.state] || "本机资源未提供");
   }
   root.addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-native-action]");

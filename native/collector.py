@@ -26,12 +26,20 @@ def process_table():
     return result
 
 
-def is_edge(path):
-    return "/Microsoft Edge.app/" in path
+BROWSER_EXECUTABLES = (
+    "/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "/Google Chrome.app/Contents/MacOS/Google Chrome",
+)
 
 
 def is_browser(path):
-    return is_edge(path) and path.endswith("/Contents/MacOS/Microsoft Edge")
+    return any(path.endswith(executable) for executable in BROWSER_EXECUTABLES)
+
+
+def browser_bundle(path):
+    marker = ".app/Contents/MacOS/"
+    index = path.find(marker)
+    return path[:index + len(".app/")] if index >= 0 else ""
 
 
 def caller_browser(table, pid):
@@ -45,14 +53,16 @@ def caller_browser(table, pid):
     return None
 
 
-def edge_descendants(table, roots):
+def browser_descendants(table, roots):
+    prefixes = {browser_bundle(table[pid][1]) for pid in roots if pid in table}
+    prefixes.discard("")
     selected = set(roots)
     while True:
         children = {pid for pid, (parent, _) in table.items() if parent in selected}
         if children <= selected:
             break
         selected |= children
-    return {pid for pid in selected if pid in table and is_edge(table[pid][1])}
+    return {pid for pid in selected if pid in table and any(table[pid][1].startswith(prefix) for prefix in prefixes)}
 
 
 def read_usage(pids):
@@ -74,13 +84,13 @@ def sample(caller=None, diagnostic=False):
     roots = [pid for pid, (_, command) in table.items() if is_browser(command)] if diagnostic else [root] if root else []
     if not roots:
         return {"ok": False, "code": "browser_not_found"}
-    first = read_usage(edge_descendants(table, roots))
+    first = read_usage(browser_descendants(table, roots))
     started = time.monotonic_ns()
     time.sleep(0.25)
     second_table = process_table()
     if not diagnostic and caller_browser(second_table, caller or os.getpid()) != root:
         return {"ok": False, "code": "browser_changed"}
-    pids = edge_descendants(second_table, roots)
+    pids = browser_descendants(second_table, roots)
     second = read_usage(pids)
     elapsed = time.monotonic_ns() - started
     if any(pid in first and pid in second and first[pid][0] != second[pid][0] for pid in roots):

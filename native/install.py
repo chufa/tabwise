@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 
 HOST = "dev.tabwise.resources"
-DESCRIPTION = "TabWise read-only Edge resource adapter"
+DESCRIPTION = "TabWise read-only browser resource adapter"
+LEGACY_DESCRIPTIONS = {"TabWise read-only Edge resource adapter"}
 
 
 def extension_id(path):
@@ -29,11 +30,15 @@ def install(home, ids, user_data=None):
         targets.extend(parent for parent in target.parents if parent != home and home in parent.parents)
     if any(target.is_symlink() for target in targets):
         raise ValueError("symlink_destination")
-    if owned.exists() and any(owned.iterdir()) and not manifest.exists():
-        raise ValueError("unowned_native_directory")
+    if owned.exists() and any(owned.iterdir()):
+        # The shared host directory may already exist because another Chromium
+        # browser was installed first; accept it only when it is ours.
+        marker = owned / "host.py"
+        if not marker.is_file() or marker.is_symlink() or "TabWise" not in marker.read_text():
+            raise ValueError("unowned_native_directory")
     if manifest.exists():
         previous = json.loads(manifest.read_text())
-        if previous.get("description") != DESCRIPTION or previous.get("path") != str(launcher):
+        if previous.get("description") not in LEGACY_DESCRIPTIONS | {DESCRIPTION} or previous.get("path") != str(launcher):
             raise ValueError("foreign_host_registration")
     owned.mkdir(parents=True, exist_ok=True, mode=0o700)
     registry.mkdir(parents=True, exist_ok=True)

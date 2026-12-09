@@ -480,7 +480,7 @@ async function refreshDashboard() {
   $("#candidates").className = dashboard.candidates.length ? "results" : "results empty-state";
   const frozenUnknown = dashboard.tabs.filter((tab) => tab.frozen && !tab.suspended && tab.reason === "Protection status unknown").length;
   updateHTML($("#candidates"), dashboard.candidates.map(candidateRow).join("")
-    || (frozenUnknown ? `目前没有可自动休眠的页面。${frozenUnknown} 个页面已被 Edge 冻结，TabWise 无法在冻结状态下检查未保存内容；激活一次完成保护检查后即可自动接管。` : "目前没有可自动休眠的页面。"));
+    || (frozenUnknown ? `目前没有可自动休眠的页面。${frozenUnknown} 个页面已被浏览器冻结，TabWise 无法在冻结状态下检查未保存内容；激活一次完成保护检查后即可自动接管。` : "目前没有可自动休眠的页面。"));
   const labels = { ready: "可撤销", pending: "操作未完成", undoing: "撤销未完成", undone: "已撤销", partial: "部分已撤销", conflict: "状态冲突" };
   $("#operations").className = operations.length ? "timeline" : "timeline empty-state";
   updateHTML($("#operations"), operations.map((entry) => `<article class="operation-item">

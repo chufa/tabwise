@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native"))
 from host import allowed_origin, handle, read_message, write_message
-from collector import caller_browser, edge_descendants
+from collector import browser_descendants, caller_browser
 from install import install
 import collector
 
@@ -53,7 +53,17 @@ class NativeHostTests(unittest.TestCase):
                  11: (10, base + "Contents/Helpers/Renderer"), 12: (10, "/usr/bin/python3"),
                  20: (1, base + "Contents/MacOS/Microsoft Edge"), 21: (20, base + "Contents/Helpers/Renderer")}
         self.assertEqual(caller_browser(table, 12), 10)
-        self.assertEqual(edge_descendants(table, [10]), {10, 11})
+        self.assertEqual(browser_descendants(table, [10]), {10, 11})
+
+    def test_chrome_browser_tree_is_selected_by_calling_ancestry(self):
+        base = "/Applications/Google Chrome.app/"
+        table = {1: (0, "launchd"), 30: (1, base + "Contents/MacOS/Google Chrome"),
+                 31: (30, base + "Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper"),
+                 32: (30, "/usr/bin/python3"),
+                 40: (1, base + "Contents/MacOS/Google Chrome"),
+                 41: (40, base + "Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper")}
+        self.assertEqual(caller_browser(table, 32), 30)
+        self.assertEqual(browser_descendants(table, [30]), {30, 31})
 
     def test_install_preserves_foreign_registration(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -73,6 +83,25 @@ class NativeHostTests(unittest.TestCase):
             data = json.loads(manifest.read_text())
             self.assertEqual(data["allowed_origins"], ["chrome-extension://" + "a" * 32 + "/"])
             self.assertTrue(Path(data["path"]).stat().st_mode & 0o100)
+
+    def test_install_second_browser_reuses_owned_host(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            edge = install(home, ["a" * 32])
+            chrome = install(home, ["a" * 32], home / "Library/Application Support/Google/Chrome")
+            self.assertTrue(edge.exists())
+            self.assertTrue(chrome.exists())
+            self.assertEqual(json.loads(chrome.read_text())["allowed_origins"], ["chrome-extension://" + "a" * 32 + "/"])
+            self.assertTrue((home / "Library/Application Support/TabWise/native/host.py").exists())
+
+    def test_install_rejects_unowned_shared_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            owned = home / "Library/Application Support/TabWise/native"
+            owned.mkdir(parents=True)
+            (owned / "host.py").write_text("not ours")
+            with self.assertRaises(ValueError):
+                install(home, ["a" * 32])
 
 
 if __name__ == "__main__":

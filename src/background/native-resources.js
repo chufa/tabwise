@@ -46,7 +46,7 @@ export function createNativeResources({ getSettings, changeSettings, timeoutMs =
             : text === "timeout" ? "timeout" : "host_unavailable";
         result = { state: "error", code, updatedAt: Date.now(), reason: {
           host_blocked: "本机适配器被浏览器权限或管理策略阻止", host_missing: "请先安装 TabWise 本机资源适配器",
-          timeout: "本机资源读取超时，请稍后更新", host_unavailable: "无法读取 Edge 本机资源，请检查适配器"
+          timeout: "本机资源读取超时，请稍后更新", host_unavailable: "无法读取浏览器本机资源，请检查适配器"
         }[code] };
       } finally { clearTimeout(timer); }
       if (selected !== generation || !(await getSettings()).browserStatsEnabled || !await chrome.permissions.contains(PERMISSION)) return snapshot();
