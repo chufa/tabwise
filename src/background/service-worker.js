@@ -1312,6 +1312,18 @@ async function trustDomain(url) {
   return { ok: true, domain };
 }
 
+async function neverSuspendDomain(url) {
+  const domain = domainForUrl(url);
+  if (!domain) return { ok: false, reason: "Only websites can be blocked" };
+  const normalized = normalizeDomain(domain);
+  await changeSettings((settings) => ({ ...settings,
+    blockedDomains: [...new Set([...settings.blockedDomains, normalized])],
+    trustedDomains: settings.trustedDomains.filter((entry) => normalizeDomain(entry) !== normalized),
+    manualDomains: settings.manualDomains.filter((entry) => normalizeDomain(entry) !== normalized)
+  }));
+  return { ok: true, domain };
+}
+
 async function focusTab(tabId) {
   try {
     const tab = await chrome.tabs.get(tabId);
@@ -1599,6 +1611,7 @@ function handleMessage(message, sender, sendResponse) {
     setSuspensionMode: () => setSuspensionMode(message.mode),
     pauseAutomation: () => pauseAutomation(message.minutes),
     trustDomain: () => trustDomain(message.url),
+    neverSuspendDomain: () => neverSuspendDomain(message.url),
     focusTab: () => focusTab(message.tabId),
     restoreTab: () => restoreTab(message.tabId),
     suspendEligibleTabs: suspendEligibleTabsInCurrentWindow,

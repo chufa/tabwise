@@ -95,8 +95,13 @@
       <div><strong id="js-heap-usage">--</strong><span>已采样 JS 堆</span></div>
     </section>
     <p id="resource-note" class="resource-note" role="note">仅统计已采样页面的 JS 堆。</p>
+    <p id="heap-saved" class="resource-note" role="note" hidden></p>
     <section id="browser-resources" class="saved-tools" aria-label="浏览器总体资源"></section>
     <div id="current-page-control" class="current-page-action"></div>
+    <section id="site-rule" class="site-rule" hidden aria-label="当前站点规则">
+      <div><strong id="site-rule-domain"></strong><span id="site-rule-state"></span></div>
+      <button id="toggle-site-rule" class="quiet-button" type="button">此站点永不休眠</button>
+    </section>
     <section class="section tabs-section">
       <div class="section-heading">
         <h2>标签页</h2>

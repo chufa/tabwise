@@ -249,7 +249,7 @@ function setFeedback(message = "", isError = false) {
 }
 function renderLifecycle(items = []) {
   const effects = dashboard.effects || {};
-  $("#effects").textContent = `最近 30 天（最多 200 次）：成功休眠 ${effects.suspensions || 0} 次，恢复 ${effects.restores || 0} 次。${effects.sampledSuspensions ? `休眠前 JS 堆采样合计 ${formatMemory(effects.sampledHeapBeforeSuspendBytes)}，覆盖 ${effects.sampledSuspensions} 次；这不是实际释放的物理内存。` : "暂无休眠前 JS 堆采样。"}${effects.timedRestores ? `从恢复请求到网页加载完成平均 ${effects.meanRestoreMs} ms（${effects.timedRestores} 次）。` : ""}`;
+  $("#effects").textContent = `最近 30 天（最多 200 次）：成功休眠 ${effects.suspensions || 0} 次，恢复 ${effects.restores || 0} 次。${effects.sampledSuspensions ? `累计释放 JS 堆（估算）${formatMemory(effects.sampledHeapBeforeSuspendBytes)}，覆盖 ${effects.sampledSuspensions} 次休眠；这不是实际释放的物理内存。` : "暂无休眠前 JS 堆采样。"}${effects.timedRestores ? `从恢复请求到网页加载完成平均 ${effects.meanRestoreMs} ms（${effects.timedRestores} 次）。` : ""}`;
   $("#backup-reminder").hidden = !dashboard.backup?.due;
   $("#backup-reminder").textContent = "备份提醒：已到备份时间，可在设置中导出并进行恢复演练。";
   const labels = { active: "活动中", open: "已打开", idle: "已闲置", suggested: "建议休眠", suspended: "休眠中", archived: "已归档" };

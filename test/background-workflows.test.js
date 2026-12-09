@@ -660,3 +660,15 @@ test("browser startup schedules a last-session checkpoint after the restore wind
   await settle(() => (stores.local.recoveryCheckpoints || []).length > 0);
   assert.equal(stores.local.recoveryCheckpoints[0].tabs.length, 2);
 });
+
+test("quick site rule toggles never-suspend and trusted states", async () => {
+  stores.local.settings = { trustedDomains: [], blockedDomains: [], manualDomains: [] };
+  const blocked = await message("neverSuspendDomain", { url: "https://quick-rule.test/page" });
+  assert.equal(blocked.ok, true);
+  assert.deepEqual(stores.local.settings.blockedDomains, ["quick-rule.test"]);
+  assert.deepEqual(stores.local.settings.trustedDomains, []);
+  const trusted = await message("trustDomain", { url: "https://quick-rule.test/page" });
+  assert.equal(trusted.ok, true);
+  assert.deepEqual(stores.local.settings.blockedDomains, []);
+  assert.deepEqual(stores.local.settings.trustedDomains, ["quick-rule.test"]);
+});

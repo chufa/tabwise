@@ -1,5 +1,5 @@
 import { escapeHtml } from "../shared/html.js";
-import { suspensionReasonText } from "../shared/policy.js";
+import { matchesDomain, suspensionReasonText } from "../shared/policy.js";
 import { sortTabs } from "../shared/search.js";
 import { createRestoreUI, createWorkspaceUI } from "../shared/workspace-ui.js";
 import { createRefresh, connectLiveUI, updateHTML } from "../shared/live-ui.js";
@@ -206,7 +206,32 @@ function renderTabs() {
   updateHTML($("#tab-pagination"), `<button type="button" data-page="prev" ${tabPage ? "" : "disabled"}>上一页</button>
     <span role="status">第 ${tabPage + 1} / ${Math.max(1, Math.ceil(tabs.length / 50))} 页 · 共 ${tabs.length} 页</span>
     <button type="button" data-page="next" ${(tabPage + 1) * 50 >= tabs.length ? "disabled" : ""}>下一页</button>`);
+  renderSiteRule();
 }
+
+function renderSiteRule() {
+  const tab = state.data?.tabs.find((item) => item.active);
+  const strip = $("#site-rule");
+  if (!tab || !/^https?:/.test(tab.url)) { strip.hidden = true; return; }
+  const domain = tab.domain || "";
+  const blocked = matchesDomain(domain, state.data.settings.blockedDomains || []);
+  const trusted = matchesDomain(domain, state.data.settings.trustedDomains || []);
+  strip.hidden = false;
+  $("#site-rule-domain").textContent = domain;
+  $("#site-rule-state").textContent = blocked ? "永不休眠" : trusted ? "允许自动休眠" : "未设置站点规则";
+  $("#toggle-site-rule").textContent = blocked ? "允许此站点休眠" : "此站点永不休眠";
+}
+
+$("#toggle-site-rule").addEventListener("click", async () => {
+  const tab = state.data?.tabs.find((item) => item.active);
+  if (!tab) return;
+  const blocked = matchesDomain(tab.domain, state.data.settings.blockedDomains || []);
+  const result = blocked
+    ? await send({ type: "trustDomain", url: tab.url })
+    : await send({ type: "neverSuspendDomain", url: tab.url });
+  setFeedback(result?.ok ? (blocked ? "已允许此站点自动休眠" : "此站点已设为永不休眠") : result?.reason || "站点规则未更新", !result?.ok);
+  await render();
+});
 
 $("#tab-pagination").addEventListener("click", (event) => {
   const button = event.target.closest("[data-page]");
@@ -264,6 +289,12 @@ async function refreshDashboard() {
     ? `JS 堆采样：${summary.jsHeapMeasuredTabs} / ${summary.jsHeapEligibleTabs} 个网页`
     : "尚未采集网页 JS 堆数据";
   $("#resource-note").textContent = `${snapshotDetail}。仅统计已采样 JS 堆，非浏览器总内存；冻结或休眠页不会为采样而唤醒。`;
+  const effects = state.data.effects || {};
+  const savedBytes = Number(effects.sampledHeapBeforeSuspendBytes) || 0;
+  $("#heap-saved").hidden = !savedBytes;
+  $("#heap-saved").textContent = savedBytes
+    ? `累计释放 JS 堆（估算）${formatMemory(savedBytes)}，覆盖 ${effects.sampledSuspensions || 0} 次休眠。`
+    : "";
   renderAutomationState(state.data.settings);
   renderSuggestions(organization);
   renderTabs();
