@@ -96,7 +96,19 @@ function activeWindowCandidates() {
 
 async function suspendIdleFromHome() {
   const candidates = activeWindowCandidates();
-  if (!candidates.length) { setFeedback("当前没有可安全休眠的页面。", true); return; }
+  if (!candidates.length) {
+    const tabs = activeWindowTabs();
+    if (!tabs.length) { setFeedback("当前窗口没有可休眠的网页。"); return; }
+    const tab = tabs.find((item) => item.active) || tabs[0];
+    const reason = tab.status === "protected" ? suspensionReasonText(tab.reason) : "";
+    const idleMinutes = Math.max(0, Math.floor((Date.now() - Number(tab.lastActivity || tab.lastAccessed || 0)) / 60_000));
+    const threshold = Number(tab.idleMinutes || dashboard?.settings?.idleMinutes || 0);
+    if (tab.active) setFeedback("当前页正在使用，不能自动休眠；可以点页面上的“休眠此页”并确认。");
+    else if (reason) setFeedback(`暂不能自动休眠：${reason}。`);
+    else if (threshold && idleMinutes < threshold) setFeedback(`页面刚活动过（已闲置 ${idleMinutes} 分钟），未达到 ${threshold} 分钟阈值。`);
+    else setFeedback("当前没有可安全休眠的页面。");
+    return;
+  }
   if (!await homeDialog({ title: `休眠 ${candidates.length} 个闲置页面`, detail: "这些页面已通过保护检查和闲置阈值；进度可在「更多 → 任务」查看。" })) return;
   const tabIds = candidates.map((candidate) => candidate.tabId);
   const preview = await chrome.runtime.sendMessage({ type: "prepareBatch", kind: "suspend" });
