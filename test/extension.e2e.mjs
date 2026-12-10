@@ -364,6 +364,7 @@ try {
   const popup = await context.newPage();
   await popup.goto(`${extensionUrl}/src/popup/popup.html`);
   await popup.locator("#tabs .row-main span").filter({ hasText: "JS 堆" }).first().waitFor();
+  await popup.locator("#js-heap-usage").filter({ hasText: /MB/ }).waitFor();
   assert.match(await popup.locator("#js-heap-usage").textContent(), /MB/, "popup should show total JS heap usage");
   await popup.getByLabel("标签页排序").selectOption("memory");
   assert.equal(await popup.getByLabel("标签页排序").inputValue(), "memory", "popup should allow sorting tabs by JS heap usage");
@@ -406,6 +407,10 @@ try {
   assert.equal(reopened.ok, true, "archived workspace should reopen safely");
   const restoredWorkspace = (await message(control, "getWorkspaces")).find((item) => item.id === workspace.id);
   assert.equal(restoredWorkspace.archived, false, "opening an archived workspace should resume it");
+  await waitForBrowserState(control, async (ids) => {
+    const current = await Promise.all(ids.map((id) => chrome.tabs.get(id).catch(() => null)));
+    return current.every((tab) => tab && tab.status === "complete" && !tab.pendingUrl);
+  }, [alphaTab.id, reactTab.id]);
 
   const grouped = await message(control, "groupTabs", { title: "E2E fixture", tabIds: [alphaTab.id, reactTab.id] });
   assert.equal(grouped.ok, true, "same-window fixture pages should group");

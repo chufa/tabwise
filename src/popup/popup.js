@@ -178,13 +178,14 @@ function renderTabs() {
   $("#tabs").className = tabs.length ? "list" : "list empty-state";
   updateHTML($("#tabs"), visible.map((tab) => {
     const isProtected = !tab.suspended && tab.status === "protected";
-    const canTrust = isProtected && /^https?:/.test(tab.url) && tab.reason === "Untrusted domain";
     const action = null;
+    // Site-wide rules live in the current-site strip above the list; rows keep
+    // the direct sleep/restore action plus temporary protection.
     const canProtect = !tab.suspended && !tab.incognito && /^https?:/.test(tab.url);
     const secondaryAction = tab.temporarilyProtected ? { type: "unprotect", label: "解除临时保护" }
-      : canTrust ? { type: "trust", label: "信任网站" } : canProtect ? { type: "protect-hour", label: "保护 1 小时" } : null;
+      : canProtect ? { type: "protect-hour", label: "保护 1 小时" } : null;
     const tertiaryAction = canProtect && !tab.temporarilyProtected ? { type: "protect-session", label: "会话保护" } : null;
-    const additionalAction = canProtect && canTrust && !tab.temporarilyProtected ? { type: "protect-hour", label: "保护 1 小时" } : null;
+    const additionalAction = null;
     const memory = memoryLabel(tab);
     const subtitle = tab.suspended
       ? `已休眠 ${formatDuration(tab.suspendedAt)} · 已观察 ${formatDuration(tab.observedAt)}`

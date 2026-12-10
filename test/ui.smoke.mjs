@@ -103,7 +103,7 @@ try {
   await popup.locator("#tabs .row").first().waitFor();
   assert.equal(await popup.locator("#popup-nav-tabs").getAttribute("aria-selected"), "true");
   await popup.locator("#tab-search").fill("TabWise");
-  await popup.locator("#popup-nav-organize").click();
+  await popup.locator("#popup-nav-more").click();
   await popup.locator("#popup-nav-tabs").click();
   assert.equal(await popup.locator("#tab-search").inputValue(), "TabWise");
   await popup.locator('[data-filter="protected"]').click();
@@ -143,7 +143,7 @@ try {
     }
     await popup.setViewportSize({ width: 410, height: 620 });
     await popup.emulateMedia({ colorScheme });
-    for (const view of ["tabs", "organize", "saved"]) {
+    for (const view of ["tabs", "more"]) {
       await popup.locator(`[data-view-button="${view}"]`).click();
       assert.ok(await popup.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `popup ${view}`);
       await popup.screenshot({ path: path.join(artifacts, `popup-${view}-${colorScheme}.png`), fullPage: true });

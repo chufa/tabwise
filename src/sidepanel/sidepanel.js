@@ -194,9 +194,9 @@ $("#ai-command-results").addEventListener("click", async (event) => {
   const result = await chrome.runtime.sendMessage({ type: "openSearchResult", result: page });
   setFeedback(result?.ok ? "已打开页面。" : result?.reason || "无法打开页面", !result?.ok);
 });
-document.querySelector(".more-grid").addEventListener("click", (event) => {
-  const card = event.target.closest("[data-more-view]");
-  if (card) moreNavigation.select(card.dataset.moreView);
+$("#view-more-hub").addEventListener("click", (event) => {
+  const card = event.target.closest("[data-more-target]");
+  if (card) revealElement($(card.dataset.moreTarget));
 });
 
 function resetAi() {

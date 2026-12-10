@@ -27,66 +27,11 @@
     </header>
     <nav class="surface-tabs" role="tablist" aria-label="快捷工具">
       <button id="popup-nav-tabs" role="tab" aria-controls="popup-tabs" data-view-button="tabs" type="button">标签页</button>
-      <button id="popup-nav-organize" role="tab" aria-controls="popup-organize" data-view-button="organize" type="button">快速整理</button>
-      <button id="popup-nav-saved" role="tab" aria-controls="popup-saved" data-view-button="saved" type="button">保存与找回</button>
+      <button id="popup-nav-more" role="tab" aria-controls="popup-more" data-view-button="more" type="button">更多</button>
     </nav>
     </div>
     <p id="action-feedback" class="feedback floating-feedback" role="status" aria-live="polite"></p>
     <section id="restore-preview" class="saved-tools restore-preview" hidden aria-label="恢复预览"></section>
-    <div id="popup-organize" role="tabpanel" aria-labelledby="popup-nav-organize" data-view="organize" hidden>
-    <div class="view-intro"><h2>给页面腾出空间</h2><p>按网站分组，或预览可休眠的页面。</p></div>
-    <section class="command-strip" aria-label="休眠控制">
-      <button id="suspend-eligible" class="primary-button" type="button">预览批量休眠</button>
-      <button id="pause-automation" class="secondary-button" type="button">暂停 1 小时</button>
-    </section>
-    <details class="tool-disclosure resource-details"><summary>资源估算与预算</summary><section class="summary" aria-label="资源概览">
-      <div><strong id="duplicate-count">0</strong><span>重复页</span></div>
-    </section>
-    <section id="resource-budget" class="saved-tools" aria-label="资源预算"></section>
-    </details>
-    <section class="section">
-      <div class="section-heading"><h2>按网站整理</h2><span id="suggestion-count" class="count-label"></span></div>
-      <div id="suggestions" class="list empty-state">正在分析标签页...</div>
-    </section>
-    </div>
-    <div id="popup-saved" role="tabpanel" aria-labelledby="popup-nav-saved" data-view="saved" hidden>
-    <section class="section">
-      <div class="section-heading">
-        <h2>最近休眠</h2>
-        <span id="recent-count" class="count-label"></span>
-      </div>
-      <div id="recent-suspensions" class="list empty-state">暂无可撤销的休眠操作。</div>
-    </section>
-
-    <section class="section">
-      <div class="section-heading">
-        <h2>恢复点</h2>
-        <button id="create-checkpoint" class="quiet-button" type="button">保存当前状态</button>
-      </div>
-      <div id="checkpoints" class="list empty-state">恢复点会每 30 分钟自动保存。</div>
-    </section>
-
-    <section id="restore-tasks" class="saved-tools" aria-label="恢复任务中心"></section>
-    <section id="session-tools" class="saved-tools session-tools" aria-label="会话找回"></section>
-    <section class="section workspace-section">
-      <div class="section-heading">
-        <h2>工作区</h2>
-        <button id="toggle-workspace-form" class="quiet-button" type="button">保存当前窗口</button>
-      </div>
-      <form id="workspace-form" class="workspace-form" hidden>
-        <label class="visually-hidden" for="workspace-name">工作区名称</label>
-        <input id="workspace-name" maxlength="80" required placeholder="例如：本周调研">
-        <label class="inline-check"><input id="workspace-all-windows" type="checkbox"> 所有窗口</label>
-        <button class="secondary-button" type="submit">保存</button>
-        <button id="cancel-workspace" class="quiet-button" type="button">取消</button>
-      </form>
-      <label class="workspace-search-field">
-        <span class="visually-hidden">搜索保存的工作区</span>
-        <input id="workspace-search" type="search" placeholder="搜索保存的工作区">
-      </label>
-      <div id="workspaces" class="saved-tools"></div>
-    </section>
-    </div>
     <div id="popup-tabs" role="tabpanel" aria-labelledby="popup-nav-tabs" data-view="tabs">
     <section class="summary" aria-label="标签概览">
       <div><strong id="open-count">0</strong><span>全部标签</span></div>
@@ -94,9 +39,6 @@
       <div><strong id="suspended-count">0</strong><span>休眠中</span></div>
       <div><strong id="js-heap-usage">--</strong><span>已采样 JS 堆</span></div>
     </section>
-    <p id="resource-note" class="resource-note" role="note">仅统计已采样页面的 JS 堆。</p>
-    <p id="heap-saved" class="resource-note" role="note" hidden></p>
-    <section id="browser-resources" class="saved-tools" aria-label="浏览器总体资源"></section>
     <div id="current-page-control" class="current-page-action"></div>
     <section id="site-rule" class="site-rule" hidden aria-label="当前站点规则">
       <div><strong id="site-rule-domain"></strong><span id="site-rule-state"></span></div>
@@ -132,6 +74,58 @@
       <nav id="tab-pagination" class="saved-tools saved-actions" aria-label="标签页分页"></nav>
     </section>
 
+    </div>
+    <div id="popup-more" role="tabpanel" aria-labelledby="popup-nav-more" data-view="more" hidden>
+    <div class="view-intro"><h2>更多</h2><p>整理、保存与找回都在这里；常用操作可以直接在「标签页」完成。</p></div>
+    <section class="section">
+      <div class="section-heading"><h2>快速整理</h2><span id="suggestion-count" class="count-label"></span></div>
+      <section class="command-strip" aria-label="休眠控制">
+        <button id="suspend-eligible" class="primary-button" type="button">预览批量休眠</button>
+        <button id="pause-automation" class="secondary-button" type="button">暂停 1 小时</button>
+      </section>
+      <details class="tool-disclosure resource-details"><summary>资源估算与预算</summary>
+        <p id="resource-note" class="resource-note" role="note">仅统计已采样页面的 JS 堆。</p>
+        <p id="heap-saved" class="resource-note" role="note" hidden></p>
+        <section id="browser-resources" class="saved-tools" aria-label="浏览器总体资源"></section>
+        <section class="summary" aria-label="资源概览"><div><strong id="duplicate-count">0</strong><span>重复页</span></div></section>
+        <section id="resource-budget" class="saved-tools" aria-label="资源预算"></section>
+      </details>
+      <div id="suggestions" class="list empty-state">正在分析标签页...</div>
+    </section>
+    <section class="section">
+      <div class="section-heading">
+        <h2>最近休眠</h2>
+        <span id="recent-count" class="count-label"></span>
+      </div>
+      <div id="recent-suspensions" class="list empty-state">暂无可撤销的休眠操作。</div>
+    </section>
+    <section class="section">
+      <div class="section-heading">
+        <h2>恢复点</h2>
+        <button id="create-checkpoint" class="quiet-button" type="button">保存当前状态</button>
+      </div>
+      <div id="checkpoints" class="list empty-state">恢复点会每 30 分钟自动保存。</div>
+    </section>
+    <section id="restore-tasks" class="saved-tools" aria-label="恢复任务中心"></section>
+    <section id="session-tools" class="saved-tools session-tools" aria-label="会话找回"></section>
+    <section class="section workspace-section">
+      <div class="section-heading">
+        <h2>工作区</h2>
+        <button id="toggle-workspace-form" class="quiet-button" type="button">保存当前窗口</button>
+      </div>
+      <form id="workspace-form" class="workspace-form" hidden>
+        <label class="visually-hidden" for="workspace-name">工作区名称</label>
+        <input id="workspace-name" maxlength="80" required placeholder="例如：本周调研">
+        <label class="inline-check"><input id="workspace-all-windows" type="checkbox"> 所有窗口</label>
+        <button class="secondary-button" type="submit">保存</button>
+        <button id="cancel-workspace" class="quiet-button" type="button">取消</button>
+      </form>
+      <label class="workspace-search-field">
+        <span class="visually-hidden">搜索保存的工作区</span>
+        <input id="workspace-search" type="search" placeholder="搜索保存的工作区">
+      </label>
+      <div id="workspaces" class="saved-tools"></div>
+    </section>
     </div>
     <script type="module" src="popup.js"></script>
   </body>

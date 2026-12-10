@@ -119,7 +119,7 @@ try {
   const baseline = await assertLayout();
   for (const colorScheme of ["light", "dark"]) {
     await popup.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: colorScheme }] });
-    for (const view of ["tabs", "organize", "saved"]) {
+    for (const view of ["tabs", "more"]) {
       await popup.click(`[data-view-button="${view}"]`);
       await popup.wait(`document.querySelector('[data-view-button="${view}"]').getAttribute("aria-selected") === "true"`);
       await assertLayout();
@@ -131,12 +131,12 @@ try {
   await popup.click("#tab-search");
   await popup.send("Input.insertText", { text: "Popup fixture 7" });
   await popup.wait('document.querySelectorAll("#tabs .row").length === 1 && document.querySelector("#tabs").textContent.includes("Popup fixture 7")');
-  await popup.click('[data-view-button="saved"]');
+  await popup.click('[data-view-button="more"]');
   await popup.click('[data-view-button="tabs"]');
   assert.equal(await popup.read('document.querySelector("#tab-search").value'), "Popup fixture 7");
   await popup.click('[data-filter="protected"]');
   assert.equal(await popup.read('document.querySelector(\'[data-filter="protected"]\').getAttribute("aria-pressed")'), "true");
-  await popup.click('[data-view-button="organize"]');
+  await popup.click('[data-view-button="more"]');
   await popup.click("#suspend-eligible");
   await popup.wait('!document.querySelector("#batch-preview").hidden');
   const oldPreview = await control.evaluate(async () => (await chrome.storage.session.get("batchPreviews")).batchPreviews[0]);
@@ -150,7 +150,7 @@ try {
   await popup.wait('document.querySelector("#palette-results button")?.textContent === "保存当前窗口为工作区"');
   await popup.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
   await popup.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-  await popup.wait('!document.querySelector("#workspace-form").hidden && document.querySelector(\'[data-view-button="saved"]\').getAttribute("aria-selected") === "true"');
+  await popup.wait('!document.querySelector("#workspace-form").hidden && document.querySelector(\'[data-view-button="more"]\').getAttribute("aria-selected") === "true"');
   await popup.click("#workspace-name");
   await popup.send("Input.insertText", { text: "Popup action workspace" });
   await popup.click("#workspace-form button[type=submit]");

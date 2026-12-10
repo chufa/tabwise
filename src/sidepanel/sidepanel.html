@@ -126,11 +126,20 @@
             <button id="nav-history" role="tab" aria-controls="view-history" data-view-button="history" type="button">记录</button>
           </nav>
           <section id="view-more-hub" role="tabpanel" aria-labelledby="nav-more-hub" data-view="hub">
-            <div class="more-grid">
-              <button type="button" class="more-card" data-more-view="tasks"><strong>任务</strong><span>查看批量休眠、恢复与重试进度</span></button>
-              <button type="button" class="more-card" data-more-view="resources"><strong>资源</strong><span>浏览器统计、可休眠候选与预算</span></button>
-              <button type="button" class="more-card" data-more-view="history"><strong>记录</strong><span>撤销最近操作、恢复点与会话找回</span></button>
-            </div>
+            <div class="more-group"><h3>日常</h3><div class="more-grid">
+              <button type="button" class="more-card" data-more-target="#page-search"><strong>找回页面</strong><span>搜索打开的页面、休眠页、历史和书签</span></button>
+              <button type="button" class="more-card" data-more-target="#candidates"><strong>腾出内存</strong><span>查看可安全休眠的页面和浏览器资源</span></button>
+              <button type="button" class="more-card" data-more-target="#view-workspaces"><strong>保存与恢复</strong><span>工作区、恢复点和最近关闭</span></button>
+            </div></div>
+            <div class="more-group"><h3>整理</h3><div class="more-grid">
+              <button type="button" class="more-card" data-more-target="#view-organize"><strong>AI 分组</strong><span>按主题整理当前窗口或已保存页面</span></button>
+              <button type="button" class="more-card" data-more-target="#context-memory"><strong>任务记忆</strong><span>记录目标、进度和续接草稿</span></button>
+            </div></div>
+            <div class="more-group"><h3>高级</h3><div class="more-grid">
+              <button type="button" class="more-card" data-more-target="#browser-resources"><strong>资源统计与预算</strong><span>浏览器 CPU、内存和回收预算</span></button>
+              <button type="button" class="more-card" data-more-target="#renderer-diagnostics"><strong>诊断与巡检</strong><span>页面内存采样、巡检和生命周期</span></button>
+              <button type="button" class="more-card" data-more-target="#timeline"><strong>恢复点与备份</strong><span>时间线、健康状态和备份提醒</span></button>
+            </div></div>
           </section>
           <div id="view-tasks" class="surface-view" role="tabpanel" aria-labelledby="nav-tasks" data-view="tasks" hidden>
             <section id="context-memory" class="saved-tools" aria-label="任务记忆"></section>
