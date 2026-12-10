@@ -382,6 +382,7 @@ function sanitizeSettings(current, update) {
     workspaceFilters: update.workspaceFilters === undefined ? current.workspaceFilters : normalizeWorkspaceFilters(update.workspaceFilters),
     backupReminderDays: Number.isFinite(Number(update.backupReminderDays)) ? Math.min(365, Math.max(0, Math.round(Number(update.backupReminderDays)))) : current.backupReminderDays,
     autoSuspend: typeof update.autoSuspend === "boolean" ? update.autoSuspend : current.autoSuspend,
+    resourceControlMode: ["hybrid", "tabwise", "browser"].includes(update.resourceControlMode) ? update.resourceControlMode : current.resourceControlMode,
     browserStatsEnabled: current.browserStatsEnabled,
     suspensionMode: update.suspensionMode === SUSPENSION_MODES.SMART || update.suspensionMode === SUSPENSION_MODES.CONSERVATIVE
       ? update.suspensionMode
@@ -775,7 +776,7 @@ async function restoreRecord(recordId, senderTabId) {
 
 async function processIdleTabs() {
   const settings = await getSettings();
-  if (!settings.autoSuspend || settings.pauseUntil > Date.now()) return;
+  if (!settings.autoSuspend || settings.pauseUntil > Date.now() || settings.resourceControlMode === "browser") return;
 
   const tabs = await chrome.tabs.query({});
   const protectionStates = settings.suspensionMode === SUSPENSION_MODES.SMART ? await getProtectionStates() : {};

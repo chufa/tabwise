@@ -44,6 +44,15 @@
             <span>闲置时长</span>
             <div class="number-field"><input id="idle-minutes" type="number" min="5" max="1440" required><span>分钟</span></div>
           </label>
+          <label class="field-label" for="resource-control-mode">
+            <span>自动休眠由谁负责</span>
+            <select id="resource-control-mode">
+              <option value="hybrid">混合（推荐）</option>
+              <option value="tabwise">TabWise 负责</option>
+              <option value="browser">浏览器睡眠标签页负责</option>
+            </select>
+          </label>
+          <p class="section-copy">浏览器负责时，TabWise 只做手动休眠、工作区和整理；混合模式会休眠已验证页面，已冻结页面可手动接管。</p>
         </section>
         <section class="setting-group" data-setting-category="sleep">
           <h2>定时资源巡检</h2>

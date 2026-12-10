@@ -28,8 +28,7 @@ export async function verifyReliability({ context, control, fixture, extensionUr
   assert.equal(fixture.hits.get("preset-b") || 0, 0);
 
   // Duplicate preview revalidates keeper navigation and cannot be replayed.
-  const readinessWorker = await waitForWorker(context);
-  await readinessWorker.evaluate(() => {
+  await control.evaluate(() => {
     globalThis.__duplicateCompletionTimes = {};
     globalThis.__duplicateCompletionListener = (id, change, tab) => {
       if (change.status === "complete" && tab.url?.endsWith("/duplicate-fault")) globalThis.__duplicateCompletionTimes[id] = Date.now();
@@ -44,7 +43,7 @@ export async function verifyReliability({ context, control, fixture, extensionUr
     const tabs = (await chrome.tabs.query({})).filter((tab) => ids.includes(tab.id));
     return tabs.length === 3 && tabs.every((tab) => !tab.active && tab.status === "complete" && !tab.pendingUrl);
   }, ids);
-  const completedAt = await readinessWorker.evaluate((ids) => Object.fromEntries(ids.map((id) => [id, globalThis.__duplicateCompletionTimes[id]])), ids);
+  const completedAt = await control.evaluate((ids) => Object.fromEntries(ids.map((id) => [id, globalThis.__duplicateCompletionTimes[id]])), ids);
   assert.ok(ids.every((id) => completedAt[id]), "completion events were observed");
   // Creation/activation writes can satisfy a navigation-start timestamp before
   // the completion handler writes activity. Wait for the actual completed event.
@@ -52,7 +51,7 @@ export async function verifyReliability({ context, control, fixture, extensionUr
     const { lastActivity = {} } = await chrome.storage.session.get("lastActivity");
     return ids.every((id) => lastActivity[id] >= startedAt[id]);
   }, { ids, startedAt: completedAt });
-  await readinessWorker.evaluate(() => {
+  await control.evaluate(() => {
     chrome.tabs.onUpdated.removeListener(globalThis.__duplicateCompletionListener);
     delete globalThis.__duplicateCompletionListener; delete globalThis.__duplicateCompletionTimes;
   });

@@ -60,10 +60,14 @@ export async function verifyPriorities({ context, control, fixture, extensionUrl
   await control.locator("#restore-preview").getByRole("button", { name: "恢复所选页面", exact: true }).click();
   await waitForBrowserState(control, async () => (await chrome.runtime.sendMessage({ type: "getRestoreTasks" })).some((task) => task.name === "按需验证" && task.status === "completed"));
   assert.equal(fixture.hits.get("priority-lazy") || 0, 0, "on-demand restore must not contact the original site");
-  await waitForBrowserState(control, async (url) => (await chrome.runtime.sendMessage({ type: "getDashboard" })).tabs.some((tab) => tab.url === url && tab.suspended), lazy.tabs[0].url);
-  const suspended = (await message(control, "getDashboard")).tabs.find((tab) => tab.url === lazy.tabs[0].url);
-  assert.ok(suspended?.suspended);
-  assert.equal((await message(control, "restoreRecord", { recordId: suspended.recordId })).ok, true);
+  await waitForBrowserState(control, async (url) => {
+    const { suspensionRecords = {} } = await chrome.storage.local.get("suspensionRecords");
+    return Object.values(suspensionRecords).some((record) => record.originalUrl === url && record.state === "suspended");
+  }, lazy.tabs[0].url);
+  const { suspensionRecords = {} } = await control.evaluate(() => chrome.storage.local.get("suspensionRecords"));
+  const record = Object.values(suspensionRecords).find((item) => item.originalUrl === lazy.tabs[0].url);
+  assert.ok(record?.state === "suspended");
+  assert.equal((await message(control, "restoreRecord", { recordId: record.recordId })).ok, true);
   await waitForBrowserState(control, async (url) => (await chrome.tabs.query({})).some((tab) => tab.url === url && tab.status === "complete"), lazy.tabs[0].url);
   assert.equal(fixture.hits.get("priority-lazy"), 1);
   await waitForBrowserState(control, async () => (await chrome.runtime.sendMessage({ type: "getDashboard" })).effects.restores > 0);

@@ -672,3 +672,11 @@ test("quick site rule toggles never-suspend and trusted states", async () => {
   assert.deepEqual(stores.local.settings.blockedDomains, []);
   assert.deepEqual(stores.local.settings.trustedDomains, ["quick-rule.test"]);
 });
+
+test("resource control mode persists and ignores invalid values", async () => {
+  stores.local.settings = { autoSuspend: true, resourceControlMode: "hybrid" };
+  const next = await message("updateSettings", { settings: { resourceControlMode: "browser" } });
+  assert.equal(next.resourceControlMode, "browser");
+  const fallback = await message("updateSettings", { settings: { resourceControlMode: "invalid" } });
+  assert.equal(fallback.resourceControlMode, "browser");
+});

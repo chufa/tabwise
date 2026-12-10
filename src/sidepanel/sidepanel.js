@@ -94,6 +94,23 @@ function activeWindowCandidates() {
   return (dashboard?.candidates || []).filter((candidate) => ids.has(candidate.tabId));
 }
 
+async function suspendFrozenFromHome() {
+  const tabs = activeWindowTabs().filter((tab) => tab.frozen && !tab.suspended);
+  if (!tabs.length) { setFeedback("当前窗口没有已冻结的网页。"); return; }
+  if (!await homeDialog({
+    title: `接管 ${tabs.length} 个已冻结页面`,
+    detail: "这些页面已被浏览器冻结，无法检查未保存内容；休眠会卸载页面，之后可点击休眠页恢复网址。",
+    confirmLabel: "确认休眠"
+  })) return;
+  let done = 0, failed = 0;
+  for (const tab of tabs) {
+    const result = await chrome.runtime.sendMessage({ type: "directSuspendTab", tabId: tab.id });
+    if (result?.ok) done++; else failed++;
+  }
+  setFeedback(`已接管 ${done} 个冻结页面${failed ? `，${failed} 个未完成` : ""}。`);
+  await loadDashboard();
+}
+
 async function suspendIdleFromHome() {
   const candidates = activeWindowCandidates();
   if (!candidates.length) {
@@ -151,7 +168,13 @@ function organizeFromHome(request) {
   $("#ai-scope").value = "current";
   $("#ai-request").value = request.slice(0, 240);
   $("#preview-ai-input").click();
-  setFeedback("已填入整理目标并准备输入预览，请核对后生成。");
+  setFeedback("正在准备输入并生成整理建议…");
+  const started = Date.now();
+  const timer = setInterval(() => {
+    const ready = !$("#ai-input-preview").hidden && !$("#generate-ai-brief").disabled;
+    if (ready) { clearInterval(timer); $("#generate-ai-brief").click(); }
+    else if (Date.now() - started > 15_000) clearInterval(timer);
+  }, 250);
 }
 
 async function saveWorkspaceFromHome(name, allWindows = false) {
@@ -166,6 +189,7 @@ async function saveWorkspaceFromHome(name, allWindows = false) {
 async function runAiCommand(value) {
   const command = parseAiCommand(value);
   $("#ai-command-results").hidden = true;
+  if (command.intent === "suspend-frozen") return suspendFrozenFromHome();
   if (command.intent === "suspend-idle") return suspendIdleFromHome();
   if (command.intent === "restore-recent") return restoreRecentFromHome();
   if (command.intent === "suspend-current") return suspendCurrentFromHome();
@@ -428,6 +452,8 @@ function renderHome(data, recent) {
     const status = tab.suspended ? "已休眠" : tab.frozen ? "浏览器已冻结" : tab.status === "protected" ? "已保护" : "已打开";
     return `<article class="home-tab-row"><div class="home-tab-copy"><strong>${escapeHtml(tab.title)}</strong><span>${escapeHtml(tab.domain || "")} · ${status}</span></div>${pageActionButton(tab)}</article>`;
   });
+  const frozenCount = tabs.filter((tab) => tab.frozen && !tab.suspended).length;
+  if (frozenCount) rows.push(`<button type="button" class="quiet-button" data-home-frozen>接管 ${frozenCount} 个已冻结页面</button>`);
   if (tabs.length > shown.length) rows.push(`<button type="button" class="quiet-button" data-home-all="pages">查看全部 ${tabs.length} 页</button>`);
   updateHTML($("#home-tabs"), rows.join("") || "当前窗口没有可显示的网页。");
 
@@ -443,6 +469,7 @@ function renderHome(data, recent) {
 
 $("#home-tabs").addEventListener("click", (event) => {
   if (event.target.closest("[data-home-all]")) revealElement($("#view-pages"));
+  if (event.target.closest("[data-home-frozen]")) suspendFrozenFromHome().catch((error) => setFeedback(error.message, true));
 });
 
 async function refreshDashboard() {
@@ -473,9 +500,11 @@ async function refreshDashboard() {
   }
   renderAiSources();
   const { summary, settings } = dashboard;
-  $("#state").textContent = settings.autoSuspend
-    ? `自动休眠开启 · ${settings.idleMinutes} 分钟阈值`
-    : `${summary.unloaded} 个页面处于休眠`;
+  $("#state").textContent = settings.resourceControlMode === "browser"
+    ? "自动休眠由浏览器负责 · TabWise 手动接管"
+    : settings.autoSuspend
+      ? `自动休眠开启 · ${settings.idleMinutes} 分钟阈值`
+      : `${summary.unloaded} 个页面处于休眠`;
   $("#overview-eligible").textContent = summary.eligible;
   $("#overview-suspended").textContent = summary.unloaded;
   $("#overview-heap").textContent = formatMemory(summary.jsHeapUsage);

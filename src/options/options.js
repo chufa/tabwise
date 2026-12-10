@@ -50,6 +50,7 @@ async function load() {
   const settings = await chrome.runtime.sendMessage({ type: "getDashboard" }).then((data) => data.settings);
   $("#idle-minutes").value = settings.idleMinutes;
   $("#auto-suspend").checked = settings.autoSuspend;
+  $("#resource-control-mode").value = settings.resourceControlMode || "hybrid";
   $("#budget-enabled").checked = settings.resourceBudgetEnabled;
   $("#resource-sampling-mode").value = settings.resourceSampling ? settings.resourceSamplingMode || "normal" : "off";
   $("#budget-tabs").value = settings.resourceBudgetTabs;
@@ -154,6 +155,7 @@ $("#settings-form").addEventListener("submit", async (event) => {
       idleMinutes: Number($("#idle-minutes").value),
       siteIdleRules,
       autoSuspend: $("#auto-suspend").checked,
+      resourceControlMode: $("#resource-control-mode").value,
       resourceBudgetEnabled: $("#budget-enabled").checked,
       resourceSamplingMode: $("#resource-sampling-mode").value,
       resourceBudgetTabs: Number($("#budget-tabs").value),
