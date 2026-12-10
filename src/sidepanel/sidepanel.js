@@ -447,7 +447,7 @@ function renderHome(data, recent) {
   const windowId = data.tabs.find((tab) => tab.active)?.windowId;
   const tabs = data.tabs.filter((tab) => tab.windowId === windowId && /^https?:/.test(tab.url));
   $("#home-tab-count").textContent = tabs.length ? `${tabs.length} 页` : "";
-  const shown = tabs.slice(0, 8);
+  const shown = tabs.slice(0, 6);
   const rows = shown.map((tab) => {
     const status = tab.suspended ? "已休眠" : tab.frozen ? "浏览器已冻结" : tab.status === "protected" ? "已保护" : "已打开";
     return `<article class="home-tab-row"><div class="home-tab-copy"><strong>${escapeHtml(tab.title)}</strong><span>${escapeHtml(tab.domain || "")} · ${status}</span></div>${pageActionButton(tab)}</article>`;
@@ -464,7 +464,7 @@ function renderHome(data, recent) {
   if (recent.length) suggestions.push({ command: "恢复刚才那个页面", label: `恢复最近休眠的「${recent[0].title || recent[0].originalUrl}」` });
   if ((data.organization?.duplicates || []).length) suggestions.push({ command: "按主题整理这些页面", label: `有 ${data.organization.duplicates.length} 组重复页面，按主题整理` });
   if (tabs.length >= 3) suggestions.push({ command: "保存当前窗口为工作区", label: "保存当前窗口为工作区" });
-  updateHTML($("#home-suggestions"), suggestions.map((item) => `<button type="button" class="suggestion-chip" data-home-command="${escapeHtml(item.command)}">${escapeHtml(item.label)}</button>`).join("") || "暂无建议，直接在上方输入指令。");
+  updateHTML($("#home-suggestions"), suggestions.slice(0, 2).map((item) => `<button type="button" class="suggestion-chip" data-home-command="${escapeHtml(item.command)}">${escapeHtml(item.label)}</button>`).join("") || "暂无建议，直接在上方输入指令。");
 }
 
 $("#home-tabs").addEventListener("click", (event) => {

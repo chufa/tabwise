@@ -99,15 +99,17 @@
       </div>
       <div id="recent-suspensions" class="list empty-state">暂无可撤销的休眠操作。</div>
     </section>
-    <section class="section">
-      <div class="section-heading">
-        <h2>恢复点</h2>
-        <button id="create-checkpoint" class="quiet-button" type="button">保存当前状态</button>
-      </div>
-      <div id="checkpoints" class="list empty-state">恢复点会每 30 分钟自动保存。</div>
-    </section>
-    <section id="restore-tasks" class="saved-tools" aria-label="恢复任务中心"></section>
-    <section id="session-tools" class="saved-tools session-tools" aria-label="会话找回"></section>
+    <details class="section tool-disclosure"><summary>恢复点与恢复任务</summary>
+      <section class="section">
+        <div class="section-heading">
+          <h2>恢复点</h2>
+          <button id="create-checkpoint" class="quiet-button" type="button">保存当前状态</button>
+        </div>
+        <div id="checkpoints" class="list empty-state">恢复点会每 30 分钟自动保存。</div>
+      </section>
+      <section id="restore-tasks" class="saved-tools" aria-label="恢复任务中心"></section>
+      <section id="session-tools" class="saved-tools session-tools" aria-label="会话找回"></section>
+    </details>
     <section class="section workspace-section">
       <div class="section-heading">
         <h2>工作区</h2>

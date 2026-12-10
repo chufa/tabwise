@@ -58,6 +58,7 @@ try {
     window.realHistoryRequest = chrome.permissions.request.bind(chrome.permissions);
     chrome.permissions.request = async () => false;
   });
+  await show(control, "#toggle-history-search");
   await control.locator("#toggle-history-search").click();
   await control.locator("#feedback").filter({ hasText: "未获得历史记录权限" }).waitFor();
   assert.equal((await send("searchPageCatalog", { source: "history" })).total, 0);
@@ -79,6 +80,7 @@ try {
   await control.goto(`${extensionUrl}/src/sidepanel/sidepanel.html`);
   await show(control, "#page-search");
   assert.equal(await control.evaluate(() => chrome.permissions.contains({ permissions: ["history"] })), true);
+  await show(control, "#toggle-history-search");
   await control.locator("#toggle-history-search").click();
   await control.locator("#history-search-status").filter({ hasText: "已纳入" }).waitFor({ timeout: 10000 });
   assert.equal(await control.evaluate(() => chrome.permissions.contains({ permissions: ["history"] })), true);

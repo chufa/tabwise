@@ -68,6 +68,7 @@
               <label>加入任务<select id="search-context-task"><option value="">不加入任务</option></select></label>
             </div></details>
             <p id="search-hint" class="hint">支持中文、拼音和英文纠错。相同网址合并展示，搜索仅在本地进行。</p>
+            <details class="saved-tools tool-disclosure"><summary>数据源与常用筛选</summary>
             <div class="search-preset-row">
               <label>常用筛选<select id="search-preset"><option value="">选择常用筛选</option></select></label>
               <button id="save-search-preset" class="quiet-button" type="button">保存当前筛选</button>
@@ -85,6 +86,7 @@
               <label>不纳入的域名（每行一个）<textarea id="history-excluded-domains" rows="3" maxlength="2000" placeholder="例如：bank.example.com"></textarea></label>
               <p id="history-policy-hint" class="hint">排除项只影响 TabWise 的本地搜索，不会删除浏览器历史。</p>
               <div class="saved-actions"><button id="save-history-policy" class="action-button" type="button">保存排除域名</button><button id="clear-history-cache" class="quiet-button" type="button">清空内存缓存</button></div>
+            </details>
             </details>
             <div class="search-summary"><span id="search-count" role="status" aria-live="polite"></span></div>
             <div id="search-results" class="results empty-state" aria-busy="true">正在读取页面…</div>
@@ -131,12 +133,8 @@
               <button type="button" class="more-card" data-more-target="#candidates"><strong>腾出内存</strong><span>查看可安全休眠的页面和浏览器资源</span></button>
               <button type="button" class="more-card" data-more-target="#view-workspaces"><strong>保存与恢复</strong><span>工作区、恢复点和最近关闭</span></button>
             </div></div>
-            <div class="more-group"><h3>整理</h3><div class="more-grid">
-              <button type="button" class="more-card" data-more-target="#view-organize"><strong>AI 分组</strong><span>按主题整理当前窗口或已保存页面</span></button>
-              <button type="button" class="more-card" data-more-target="#context-memory"><strong>任务记忆</strong><span>记录目标、进度和续接草稿</span></button>
-            </div></div>
             <div class="more-group"><h3>高级</h3><div class="more-grid">
-              <button type="button" class="more-card" data-more-target="#browser-resources"><strong>资源统计与预算</strong><span>浏览器 CPU、内存和回收预算</span></button>
+              <button type="button" class="more-card" data-more-target="#context-memory"><strong>任务与记忆</strong><span>记录目标、进度和续接草稿</span></button>
               <button type="button" class="more-card" data-more-target="#renderer-diagnostics"><strong>诊断与巡检</strong><span>页面内存采样、巡检和生命周期</span></button>
               <button type="button" class="more-card" data-more-target="#timeline"><strong>恢复点与备份</strong><span>时间线、健康状态和备份提醒</span></button>
             </div></div>
@@ -160,8 +158,10 @@
           </div>
           <div id="view-history" class="surface-view" role="tabpanel" aria-labelledby="nav-history" data-view="history" hidden>
             <div class="view-intro"><h2>恢复与操作记录</h2><p>查看任务进度、找回页面或撤销最近操作。</p></div>
-            <section id="restore-tasks" class="saved-tools" aria-label="恢复任务中心"></section>
-            <section id="session-tools" class="saved-tools session-tools" aria-label="会话找回"></section>
+            <details class="section tool-disclosure"><summary>恢复任务与会话找回</summary>
+              <section id="restore-tasks" class="saved-tools" aria-label="恢复任务中心"></section>
+              <section id="session-tools" class="saved-tools session-tools" aria-label="会话找回"></section>
+            </details>
             <section class="section"><div class="section-heading"><h2>最近操作与撤销</h2></div><p class="hint">保留本次会话最近 20 次操作。状态已变化的项会跳过。</p><div id="operations" class="timeline empty-state">正在读取操作记录。</div></section>
             <section class="section"><div class="section-heading"><h2>页面时间线</h2><button id="save-checkpoint" class="quiet-button" type="button">保存恢复点</button></div><div id="timeline" class="timeline empty-state">正在读取本地恢复记录。</div></section>
             <details class="section tool-disclosure"><summary>本地存储与健康状态</summary><div id="health" class="health-list">正在检查本地存储与任务状态。</div><p id="backup-reminder" class="hint" hidden></p></details>

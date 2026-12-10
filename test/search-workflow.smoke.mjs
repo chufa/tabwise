@@ -54,6 +54,7 @@ try {
   assert.equal(task.sources[0].url, `${base}/research`);
 
   await control.evaluate(() => { window.prompt = () => "本周浏览器资料"; });
+  await show(control, "#save-search-preset");
   await control.locator("#save-search-preset").click();
   await control.locator("#search-preset").selectOption({ label: "本周浏览器资料" });
   assert.equal(await control.locator("#search-domain").inputValue(), "127.0.0.1");

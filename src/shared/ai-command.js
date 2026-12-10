@@ -11,10 +11,7 @@ const FIND = /(找|查找|搜索|打开|帮我找)/;
 export const AI_COMMAND_EXAMPLES = Object.freeze([
   "休眠所有闲置页面",
   "接管所有冻结页面",
-  "恢复刚才那个页面",
-  "找昨天那篇 React 文章",
-  "按主题整理这些页面",
-  "保存当前窗口为工作区"
+  "按主题整理这些页面"
 ]);
 
 function findQuery(text) {
